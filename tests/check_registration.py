@@ -136,7 +136,7 @@ ROUTE = "api/platform/framework-environments"
 PIP = {   # each framework's pip line, as the App's route gives it: the newest accepted stack that has an extra
     "langgraph": 'pip install "domino-agui[langgraph]==0.4.0"', "crewai": 'pip install "domino-agui[crewai]==0.4.0"',
     "domino-agui": 'pip install "domino-agui[loop]==0.4.0"'}
-LABEL = {"langgraph": "LangGraph stack", "crewai": "CrewAI stack", "domino-agui": "hand-written agent's stack"}
+LABEL = {"langgraph": "LangGraph stack", "crewai": "CrewAI stack", "domino-agui": "Domino AG-UI SDK stack"}
 LISTED = [   # the Environments that Domino lists for you, in Domino's order (not the order of their stack checks)
     {"id": "6ae2bbbbbbbbbbbbbbbbbbbb", "name": "own-langgraph", "owner": "analyst1", "curated": False},
     {"id": "6ae2eeeeeeeeeeeeeeeeeeee", "name": "extra-langgraph", "owner": "analyst1", "curated": False},
