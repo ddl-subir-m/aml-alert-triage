@@ -1,10 +1,10 @@
 """The agent's definition (agent/definition.json), its three 1-line entry points, and the script that creates the agent through the
 App's API (agent/register.py), seen from outside: the file as the platform App receives it, each entry point's one line, the script's
 print mode for each --framework, and the script's calls to a small fake App, with extended identity (your token) and with --view-as
-(your name in the view-as header), including its certified Environments (GET api/platform/certified-environments). No Domino host:
-the fake App on 127.0.0.1 also serves the Workspace's token and Domino's /api/users/v1/self. The script runs with python -S (no
-site-packages), so a package outside the stdlib fails the check. The real calls are proven in the live check. That the 1-line files
-load in the certified Environments is certification's part (README, Certification).
+(your name in the view-as header), including its list of the Environments with their stack checks (GET
+api/platform/framework-environments). No Domino host: the fake App on 127.0.0.1 also serves the Workspace's token and Domino's
+/api/users/v1/self. The script runs with python -S (no site-packages), so a package outside the stdlib fails the check. The real calls
+are proven in the live check. That the 1-line files load on each accepted stack is certification's part (README, Certification).
 
   python tests/check_registration.py
 """
@@ -45,7 +45,8 @@ check("the model is one Claude alias from the LLM Gateway, with the acting ident
       model.get("source") == "gateway" and len(model.get("models") or []) == 1 and model.get("access") == "acting"
       and (model.get("models") or [""])[0] in ("sonnet", "opus", "haiku"), model)
 ex = d.get("execution") or {}
-check("it runs as a Job, and the file names no Environment (the script sets the certified one for the variant it creates)",
+check("it runs as a Job, and the file names no Environment (the script sets one whose stack check passed, or --environment, for "
+      "the variant it creates)",
       ex.get("runtime") == "job" and "environment" not in ex, ex)
 check("it has one input: a required project", d.get("inputs") == [{"name": "project", "type": "project", "required": True}],
       d.get("inputs"))
@@ -131,16 +132,57 @@ check("no other Python file imports domino-agui or an agent framework, but the V
 
 # ------------------------------------------------------------------------------------------------------------------- the fake App
 BEARER = "Authorization bearer (JWT or PAT, verified with Domino)"   # how the App knows you by your token (its api/me `source`)
-CERTIFIED = [   # the App's GET api/platform/certified-environments: one entry per certified (Environment, framework) pair, in its order
-    {"environmentId": "6ae2aaaaaaaaaaaaaaaaaaaa", "revisionId": "6ae2a1a1a1a1a1a1a1a1a1a1", "framework": "langgraph",
-     "name": "agent-langgraph (first)"},
-    {"environmentId": "6ae2cccccccccccccccccccc", "revisionId": "6ae2c1c1c1c1c1c1c1c1c1c1", "framework": "crewai", "name": "agent-crewai"},
-    {"environmentId": "6ae2bbbbbbbbbbbbbbbbbbbb", "revisionId": "6ae2b1b1b1b1b1b1b1b1b1b1", "framework": "langgraph",
-     "name": "agent-langgraph (second)"},
-    {"environmentId": "6ae2dddddddddddddddddddd", "revisionId": "6ae2d1d1d1d1d1d1d1d1d1d1", "framework": "domino-agui", "name": None},
+ROUTE = "api/platform/framework-environments"
+PIP = {   # each framework's pip line, as the App's route gives it: the newest accepted stack that has an extra
+    "langgraph": 'pip install "domino-agui[langgraph]==0.4.0"', "crewai": 'pip install "domino-agui[crewai]==0.4.0"',
+    "domino-agui": 'pip install "domino-agui[loop]==0.4.0"'}
+LABEL = {"langgraph": "LangGraph stack", "crewai": "CrewAI stack", "domino-agui": "hand-written agent's stack"}
+LISTED = [   # the Environments that Domino lists for you, in Domino's order (not the order of their stack checks)
+    {"id": "6ae2bbbbbbbbbbbbbbbbbbbb", "name": "own-langgraph", "owner": "analyst1", "curated": False},
+    {"id": "6ae2eeeeeeeeeeeeeeeeeeee", "name": "extra-langgraph", "owner": "analyst1", "curated": False},
+    {"id": "6ae2aaaaaaaaaaaaaaaaaaaa", "name": "agent-langgraph", "owner": "ops", "curated": False},
+    {"id": "6ae2cccccccccccccccccccc", "name": "agent-crewai", "owner": "ops", "curated": False},
+    {"id": "6ae2dddddddddddddddddddd", "name": None, "owner": "ops", "curated": False},
+    {"id": "6ae299999999999999999999", "name": "plain", "owner": "ops", "curated": True},   # no Job ran on it: no stack check
 ]
-CERTIFIED_ID = {   # the one the script must take for each framework: the last one listed (two for langgraph)
+REFUSAL = ('this Environment fails the stack check: langgraph is 1.3.0, and the LangGraph stack 0.4.0 pins 1.2.16. Install the stack '
+           'with pip install "domino-agui[langgraph]==0.4.0"')   # the App's text (the stack check's refusal)
+CREWAI_REFUSAL = ('this Environment fails the stack check: crewai is 1.16.0, and the CrewAI stack 0.4.0 pins 1.15.28. Install the stack '
+                  'with pip install "domino-agui[crewai]==0.4.0"')
+
+
+def checked(env, framework, result, at, version="0.4.0", refusal=None):
+    """One remembered stack check, as the App's route gives it (its stackCheck)."""
+    stack = {"framework": framework, "version": version, "python": "3.12"}
+    return {"environmentId": env, "revisionId": f"rev-{env[-4:]}", "framework": framework, "result": result, "stack": stack,
+            "warnings": 0 if result == "passed" else None, "refusal": refusal, "checkedAt": f"2026-11-28T{at}+00:00",
+            "stackName": f"{LABEL[framework]} {version}"}
+
+
+CHECKS = {   # (framework, Environment ID): its newest stack check. langgraph: the newest that passed is the first one listed, and a
+    # newer one was refused
+    ("langgraph", "6ae2bbbbbbbbbbbbbbbbbbbb"): checked("6ae2bbbbbbbbbbbbbbbbbbbb", "langgraph", "passed", "12:00:00"),
+    ("langgraph", "6ae2eeeeeeeeeeeeeeeeeeee"): checked("6ae2eeeeeeeeeeeeeeeeeeee", "langgraph", "refused", "13:00:00", refusal=REFUSAL),
+    ("langgraph", "6ae2aaaaaaaaaaaaaaaaaaaa"): checked("6ae2aaaaaaaaaaaaaaaaaaaa", "langgraph", "passed", "10:00:00", version="0.3.0"),
+    ("crewai", "6ae2cccccccccccccccccccc"): checked("6ae2cccccccccccccccccccc", "crewai", "passed", "09:00:00", version="0.2.0"),
+    ("domino-agui", "6ae2dddddddddddddddddddd"): checked("6ae2dddddddddddddddddddd", "domino-agui", "passed", "08:00:00"),
+}
+PASSED_ID = {   # the one the script must take for each framework: the newest one whose last stack check passed
     "langgraph": "6ae2bbbbbbbbbbbbbbbbbbbb", "crewai": "6ae2cccccccccccccccccccc", "domino-agui": "6ae2dddddddddddddddddddd"}
+NOT_YOURS = ("Domino listed the Environments as the App, not as you, so this answer has no Environment: the App shows only the "
+             "Environments that Domino lists for you")   # the App's text (its route's error)
+
+
+def environments(checks=None, listed=None, listed_as="viewer", error=None):
+    """The App's answer to GET api/platform/framework-environments: for each framework, its pip line, its stacks, and each Environment
+    that Domino lists for you with that framework's newest stack check (or null)."""
+    checks = CHECKS if checks is None else checks
+    listed = LISTED if listed is None else listed
+    return {"frameworks": [{"framework": f, "label": LABEL[f], "pipLine": PIP[f],
+                            "stacks": [{"version": v, "pythons": ["3.12"], "extra": None} for v in ("0.2.0", "0.3.0")]
+                            + [{"version": "0.4.0", "pythons": ["3.12", "3.13"], "extra": "loop" if f == "domino-agui" else f}],
+                            "environments": [{**e, "stackCheck": checks.get((f, e["id"]))} for e in listed]} for f in PIP],
+            "listedAs": listed_as, "error": error, "viewerTokenError": None}
 
 
 class Fake(BaseHTTPRequestHandler):
@@ -178,8 +220,10 @@ class Fake(BaseHTTPRequestHandler):
             return self.answer(*s.get("me", mine))
         if self.command == "GET" and self.path == "/app/api/agents":
             return self.answer(200, s.get("agents", []))
-        if self.command == "GET" and self.path == "/app/api/platform/certified-environments":
-            return self.answer(*s.get("certified", (200, CERTIFIED)))
+        if self.command == "GET" and self.path == f"/app/{ROUTE}":
+            if self.headers.get("X-Prototype-View-As"):   # as the App does: with view-as, Domino lists the Environments as the App
+                return self.answer(200, environments(listed=[], listed_as="app", error=NOT_YOURS))
+            return self.answer(*s.get("environments", (200, environments())))
         if self.command in ("POST", "PUT") and s.get("refuse"):
             return self.answer(*s["refuse"])
         if self.command == "POST" and self.path == "/app/api/agents":
@@ -214,7 +258,11 @@ def register(*args, state=None, env=None):
     e = {k: v for k, v in e.items() if v is not None}
     r = subprocess.run([sys.executable, "-S", str(ROOT / "agent" / "register.py"), *args], env=e, capture_output=True, text=True,
                        timeout=60)
+    SAID.append(r.stdout + r.stderr)
     return r.returncode, r.stdout, r.stderr, list(Fake.log)
+
+
+SAID = []   # each text that the script printed, in every case
 
 
 CLIENT_TOOLS = ["aml_close_alert", "aml_escalate_to_sar"]
@@ -236,7 +284,7 @@ def body_with(**changes):
     if "model" in changes:
         b["model"] = {**b["model"], "models": [changes["model"]]}
     b["execution"] = {**b["execution"],
-                      "environment": {"id": changes.get("environment", CERTIFIED_ID[changes.get("framework", "langgraph")])}}
+                      "environment": {"id": changes.get("environment", PASSED_ID[changes.get("framework", "langgraph")])}}
     return b
 
 
@@ -261,9 +309,9 @@ check("--print calls nothing, not even with --app", log == [], log)
 for fw in ("langgraph", "crewai", "domino-agui"):
     code, out, err, log = register("--print", "--framework", fw, "--reviewer", "reviewer1", "--app", APP)
     shown = shown_environment(parsed(out))
-    check(f"--print --framework {fw} without --environment: the Environment is a placeholder that names {fw} and "
-          "GET api/platform/certified-environments (not an ID), and it calls nothing",
-          code == 0 and "GET api/platform/certified-environments" in shown and fw in shown
+    check(f"--print --framework {fw} without --environment: the Environment is a placeholder that names {fw}, the stack check and "
+          f"GET {ROUTE} (not an ID), and it calls nothing",
+          code == 0 and f"GET {ROUTE}" in shown and fw in shown and "stack check" in shown
           and not re.fullmatch(r"[0-9a-f]{24}", shown) and log == [], (code, shown, err[:300], log))
 code, out, err, log = register("--print", "--reviewer", "reviewer1", "--model", "haiku", "--environment", "6ae2ffffffffffffffffffff")
 check("--print shows the model alias and Environment overrides, and keeps the rest of the model and execution",
@@ -310,27 +358,29 @@ def writes(log):
 
 
 NAME = json.loads(DEFINITION.read_text())["name"]
-CREATE = [("GET", "/app/api/me"), ("GET", "/app/api/platform/certified-environments"), ("GET", "/app/api/agents"),
-          ("POST", "/app/api/agents")]
+CREATE = [("GET", "/app/api/me"), ("GET", f"/app/{ROUTE}"), ("GET", "/app/api/agents"), ("POST", "/app/api/agents")]
+OWN_CALLS = [c for c in CREATE if c[1] != f"/app/{ROUTE}"]   # with --environment: no list of the Environments
 code, out, err, log = register("--app", APP, "--reviewer", "reviewer1")
-check("with no agent of its name, it creates one: GET api/me, GET api/platform/certified-environments, GET api/agents, then "
-      "POST api/agents", code == 0 and app_calls(log) == CREATE, (code, app_calls(log), err[:300]))
+check(f"with no agent of its name, it creates one: GET api/me, GET {ROUTE}, GET api/agents, then POST api/agents",
+      code == 0 and app_calls(log) == CREATE, (code, app_calls(log), err[:300]))
 check("...with the whole agent body (you, the analyst, in its users list, the reviewer in its editors list)",
       writes(log) == [("POST", "/app/api/agents", body_with())], writes(log))
-check("...on the certified LangGraph Environment: of the two listed for langgraph, the last one",
+check("...on the newest Environment whose last stack check passed for langgraph: not an older one that passed, not a newer one "
+      "that was refused, not one with no stack check, and not the last one listed",
       shown_environment((writes(log) or [(0, 0, {})])[0][2]) == "6ae2bbbbbbbbbbbbbbbbbbbb", writes(log)[:1])
-check("...and it prints the Environment it took, with its name", "6ae2bbbbbbbbbbbbbbbbbbbb" in out and "agent-langgraph (second)" in out,
-      out)
+check("...and it prints the Environment it took: its name, its ID, and the stack that passed",
+      "6ae2bbbbbbbbbbbbbbbbbbbb" in out and "own-langgraph" in out and "LangGraph stack 0.4.0" in out, out)
 check("...each call with the Workspace's token and no view-as header (the App has extended identity: it takes your token)",
       all(h.get("authorization") == "Bearer tok-123" and "x-prototype-view-as" not in h for _, p, h, _ in log if p.startswith("/app/")),
       [(p, h.get("authorization"), h.get("x-prototype-view-as")) for _, p, h, _ in log])
 check("...and it prints the agent's ID and page URL", "agt_0123456789" in out and f"{APP}/#/agents/agt_0123456789" in out, out)
 check("...and how the App knows you (by your token)", BEARER in out, out)
 
-code, out, err, log = register("--app", APP, "--reviewer", "reviewer1", "--view-as")
-check("--view-as (an App without extended identity): the same calls and body, each with the Workspace's token and your name in the "
-      "view-as header",
-      code == 0 and app_calls(log) == CREATE and writes(log) == [("POST", "/app/api/agents", body_with())]
+code, out, err, log = register("--app", APP, "--reviewer", "reviewer1", "--view-as", "--environment", "6ae2ffffffffffffffffffff")
+check("--view-as (an App without extended identity) with --environment: the same calls and body, each with the Workspace's token "
+      "and your name in the view-as header",
+      code == 0 and app_calls(log) == OWN_CALLS
+      and writes(log) == [("POST", "/app/api/agents", body_with(environment="6ae2ffffffffffffffffffff"))]
       and all(h.get("authorization") == "Bearer tok-123" and h.get("x-prototype-view-as") == "analyst1"
               for _, p, h, _ in log if p.startswith("/app/")),
       (code, app_calls(log), [(p, h.get("x-prototype-view-as")) for _, p, h, _ in log], err[:300]))
@@ -344,34 +394,66 @@ check("with two reviewers, it sends both in the agent's editors list, and prints
 for fw in ("crewai", "domino-agui"):
     code, out, err, log = register("--app", APP, "--framework", fw, "--reviewer", "reviewer1")
     check(f"--framework {fw}: it creates the agent {VARIANTS[fw][0]!r} with the {fw} framework block, its entry point, and the "
-          f"Environment certified for {fw} ({CERTIFIED_ID[fw]})",
-          code == 0 and app_calls(log) == CREATE and writes(log) == [("POST", "/app/api/agents", body_with(framework=fw))],
-          (code, app_calls(log), writes(log), err[:300]))
-check("...an Environment that Domino gives no name: it prints the ID", CERTIFIED_ID["domino-agui"] in out, out)
+          f"Environment whose last stack check passed for {fw} ({PASSED_ID[fw]}), and it prints that stack",
+          code == 0 and app_calls(log) == CREATE and writes(log) == [("POST", "/app/api/agents", body_with(framework=fw))]
+          and CHECKS[(fw, PASSED_ID[fw])]["stackName"] in out, (code, app_calls(log), writes(log), out[:300], err[:300]))
+check("...an Environment that Domino gives no name: it prints the ID", PASSED_ID["domino-agui"] in out, out)
 
-no_crewai = (200, [c for c in CERTIFIED if c["framework"] != "crewai"])
-code, out, err, log = register("--app", APP, "--framework", "crewai", "--reviewer", "reviewer1", state={"certified": no_crewai})
-check("no certified Environment for the framework: it stops, says so, prints the endpoint's answer, and writes nothing",
-      code == 1 and "crewai" in err and "6ae2bbbbbbbbbbbbbbbbbbbb" in err and "agent-langgraph (second)" in err and not writes(log),
-      (code, err[:600], writes(log)))
-code, out, err, log = register("--app", APP, "--framework", "crewai", "--reviewer", "reviewer1", state={"certified": (200, [])})
-check("...an empty list: it stops the same way, and shows the empty answer",
-      code == 1 and "crewai" in err and "[]" in err and not writes(log), (code, err[:600], writes(log)))
 OWN = ("--environment", "6ae2ffffffffffffffffffff")
-code, out, err, log = register("--app", APP, "--framework", "crewai", "--reviewer", "reviewer1", *OWN)
-check("--environment names the Environment: it doesn't ask GET api/platform/certified-environments, and sends that ID",
-      code == 0 and app_calls(log) == [c for c in CREATE if "certified" not in c[1]]
-      and writes(log) == [("POST", "/app/api/agents", body_with(framework="crewai", environment="6ae2ffffffffffffffffffff"))],
-      (code, app_calls(log), writes(log), err[:300]))
-NOT_CERTIFIED = ("Environment 6ae2ffffffffffffffffffff isn't certified for crewai: set execution.environment.id to one that "
-                 "AGENT_CERTIFIED_ENVIRONMENTS lists for it (6ae2cccccccccccccccccccc).")   # the App's text (framework.py)
-code, out, err, log = register("--app", APP, "--framework", "crewai", "--reviewer", "reviewer1", *OWN,
-                               state={"refuse": (400, {"detail": NOT_CERTIFIED})})
-check("...and when the App refuses it as not certified: it stops with the App's reason, and says to run it without --environment",
-      code == 1 and NOT_CERTIFIED in err and "without --environment" in err, (code, err[:600]))
-code, out, err, log = register("--app", APP, "--reviewer", "reviewer1", state={"certified": (404, {"detail": "Not Found"})})
-check("the App doesn't answer GET api/platform/certified-environments (404): it stops with the App's reason, and writes nothing",
-      code == 1 and "certified-environments" in err and "404" in err and not writes(log), (code, err[:600], writes(log)))
+for fw in VARIANTS:
+    code, out, err, log = register("--app", APP, "--framework", fw, "--reviewer", "reviewer1", *OWN)
+    check(f"--framework {fw} --environment: it doesn't ask GET {ROUTE}, and sends that ID",
+          code == 0 and app_calls(log) == OWN_CALLS
+          and writes(log) == [("POST", "/app/api/agents", body_with(framework=fw, environment="6ae2ffffffffffffffffffff"))],
+          (code, app_calls(log), writes(log), err[:300]))
+
+
+def stopped_with_pip_line(fw, code, err, log):
+    """It stopped (exit 1) after the list of the Environments, wrote nothing, gave the framework's pip line, and said to give
+    --environment."""
+    return (code == 1 and PIP[fw] in err and "--environment" in err and not writes(log)
+            and app_calls(log) == CREATE[:2])
+
+
+crewai_refused = {**CHECKS, ("crewai", "6ae2cccccccccccccccccccc"): checked("6ae2cccccccccccccccccccc", "crewai", "refused", "09:00:00",
+                                                                            refusal=CREWAI_REFUSAL)}
+code, out, err, log = register("--app", APP, "--framework", "crewai", "--reviewer", "reviewer1",
+                               state={"environments": (200, environments(crewai_refused))})
+check("no Environment whose last stack check passed for the framework (one refused, the others with none, langgraph's don't count): "
+      "it stops with the framework's pip line, says to give --environment, and writes nothing",
+      stopped_with_pip_line("crewai", code, err, log), (code, err[:900], app_calls(log)))
+check("...and it names the refused Environment with the reason of its last stack check",
+      "agent-crewai" in err and CREWAI_REFUSAL in err, err[:900])
+code, out, err, log = register("--app", APP, "--framework", "domino-agui", "--reviewer", "reviewer1",
+                               state={"environments": (200, environments({}))})
+check("...no stack check at all (no Job ran yet): it stops the same way, and says that the first Job of an Environment checks its stack",
+      stopped_with_pip_line("domino-agui", code, err, log) and "first job" in err.lower(), (code, err[:900], app_calls(log)))
+code, out, err, log = register("--app", APP, "--reviewer", "reviewer1", state={"environments": (200, environments(listed=[]))})
+check("...Domino lists no Environment for you: it stops the same way", stopped_with_pip_line("langgraph", code, err, log),
+      (code, err[:900], app_calls(log)))
+code, out, err, log = register("--app", APP, "--reviewer", "reviewer1", "--view-as")
+check("--view-as without --environment: the App lists the Environments as itself, so its answer has none: it stops with the pip line, "
+      "says to give --environment, and writes nothing",
+      stopped_with_pip_line("langgraph", code, err, log), (code, err[:900], app_calls(log)))
+check("...and it says why: the App's reason, and that with --view-as the App can't ask Domino as you",
+      NOT_YOURS in err and "--view-as" in err, err[:900])
+code, out, err, log = register("--app", APP, "--reviewer", "reviewer1",
+                               state={"environments": (200, environments(listed=[], listed_as="app", error=NOT_YOURS))})
+check("...without --view-as, an App that listed them as itself (no token of yours): it stops the same way, with the App's reason",
+      stopped_with_pip_line("langgraph", code, err, log) and NOT_YOURS in err, (code, err[:900], app_calls(log)))
+DOMINO_DOWN = "Domino answered 503 for GET /api/environments/beta/environments"
+code, out, err, log = register("--app", APP, "--reviewer", "reviewer1",
+                               state={"environments": (200, environments(listed=[], listed_as=None, error=DOMINO_DOWN))})
+check("...Domino couldn't list the Environments: it stops the same way, with Domino's reason",
+      stopped_with_pip_line("langgraph", code, err, log) and DOMINO_DOWN in err, (code, err[:900], app_calls(log)))
+no_crewai = environments()
+no_crewai["frameworks"] = [f for f in no_crewai["frameworks"] if f["framework"] != "crewai"]
+code, out, err, log = register("--app", APP, "--framework", "crewai", "--reviewer", "reviewer1", state={"environments": (200, no_crewai)})
+check("the App has no stack for the framework: it stops, says so, says to give --environment, and writes nothing",
+      code == 1 and "crewai" in err and "--environment" in err and not writes(log), (code, err[:600], writes(log)))
+code, out, err, log = register("--app", APP, "--reviewer", "reviewer1", state={"environments": (404, {"detail": "Not Found"})})
+check(f"the App doesn't answer GET {ROUTE} (404): it stops with the App's reason, says to give --environment, and writes nothing",
+      code == 1 and ROUTE in err and "404" in err and "--environment" in err and not writes(log), (code, err[:600], writes(log)))
 
 agents = [{"id": "agt_00000000aa", "name": NAME, "canEdit": True}, {"id": "agt_00000000bb", "name": "Another agent", "canEdit": True}]
 code, out, err, log = register("--app", APP + "/#/agents", "--reviewer", "reviewer1", "--model", "haiku", state={"agents": agents})
@@ -442,6 +524,13 @@ check("without DOMINO_STARTING_USERNAME, your name comes from Domino (GET /api/u
       code == 0 and self_calls == ["Bearer tok-123"] and writes(log) == [("POST", "/app/api/agents", body_with(users=["analyst2"]))]
       and all("x-prototype-view-as" not in h for _, p, h, _ in log if p.startswith("/app/")),
       (code, self_calls, err[:300]))
+
+code, out, err, log = register("--help")
+check("--help: --environment takes an Environment that has the framework's stack, else the script takes the newest one whose stack "
+      "check passed", code == 0 and "stack" in " ".join(out.split()) and not log, (code, out[-600:]))
+said = [t for t in SAID if re.search(r"certif", t, re.I)]
+check("no text of the script, in any case (--help too), says certified: the App lists no certified Environment any more",
+      not said, [t[:300] for t in said])
 
 print(f"\n{len(failed)} failed: {', '.join(failed)}" if failed else "\nall checks passed")
 sys.exit(1 if failed else 0)
