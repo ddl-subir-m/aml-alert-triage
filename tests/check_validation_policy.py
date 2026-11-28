@@ -412,13 +412,16 @@ check("a task that still runs shows its status, and no verdict, severity or doc 
 check("the count line counts could not check, a running task and not started apart",
       count_line(out) == "1 of 3 says could not check, 1 of 3 has no verdict yet (running), 1 of 3 is not started.", count_line(out))
 
+# A task that the stack check refused: the agent service's summary of a refused Job, with the stack check's text
+REFUSED = ("The runtime refused to start (fail closed): this Environment fails the stack check: 1 named package of the LangGraph stack "
+           '0.4.0 differs: langgraph is 1.3.0, and the stack pins 1.2.16. Install the stack with pip install "domino-agui[langgraph]==0.4.0"')
 code, out, _ = run(tasks=[task("AGT-15", PD, "waiting", waiting="approval"), task("AGT-16", AA, "queued"),
-                          task("AGT-17", VS, "failed", "Not run: this Environment fails the stack check: langgraph is 1.3.0, and the LangGraph stack 0.4.0 pins 1.2.16.\nMore lines.")])
+                          task("AGT-17", VS, "failed", REFUSED + "\nMore lines.")])
 check("a waiting task shows what it waits for; a queued task shows queued",
       row(out, PD)[0] == [PD, "not yet", "not yet", "AGT-15, waiting (approval)"] and row(out, AA)[0] == [AA, "not yet", "not yet", "AGT-16, queued"],
       (row(out, PD), row(out, AA)))
-check("a failed task shows its status, no verdict, and the first line of its result",
-      row(out, VS)[0] == [VS, "-", "-", "AGT-17, failed"] and ("result", "Not run: this Environment fails the stack check: langgraph is 1.3.0, and the LangGraph stack 0.4.0 pins 1.2.16.") in row(out, VS)[1],
+check("a failed task shows its status, no verdict, and the first line of its result, at most 200 characters of it",
+      row(out, VS)[0] == [VS, "-", "-", "AGT-17, failed"] and ("result", REFUSED[:200]) in row(out, VS)[1],
       row(out, VS))
 check("the count line: 2 of 3 have no verdict yet (waiting, queued), 1 of 3 has no verdict (failed)",
       count_line(out) == "2 of 3 have no verdict yet (waiting, queued), 1 of 3 has no verdict (failed).", count_line(out))
