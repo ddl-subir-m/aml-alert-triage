@@ -525,6 +525,39 @@ check("without DOMINO_STARTING_USERNAME, your name comes from Domino (GET /api/u
       and all("x-prototype-view-as" not in h for _, p, h, _ in log if p.startswith("/app/")),
       (code, self_calls, err[:300]))
 
+# ------------------------------------------------------------------------------------------------------------------- the README
+README = text(ROOT / "README.md")
+
+
+def section(title):
+    """The README's `## <title>` part, on one line (the README wraps its lines), up to the next `## `."""
+    part = README.split(f"\n## {title}\n", 1)[1].split("\n## ", 1)[0] if f"\n## {title}\n" in README else ""
+    return " ".join(part.split())
+
+
+AGENT_PARTS = {t: section(t) for t in ("The agent", "Certification", "Create the agent")}
+check("the README has the sections The agent, Certification and Create the agent", all(AGENT_PARTS.values()),
+      [t for t, p in AGENT_PARTS.items() if not p])
+OLD = re.compile(r"certified Environment|Environment certified|certifies (revision|an Environment)|certified (list|revision)|"
+                 r"AGENT_CERTIFIED_ENVIRONMENTS|certified-environments|revision #\d|\.lock\b", re.I)
+check("the README's sections on the agent, its certification and its creation name no certified Environment, no revision list, no "
+      "lock file and no old route", not [m.group(0) for p in AGENT_PARTS.values() for m in OLD.finditer(p)],
+      [m.group(0) for p in AGENT_PARTS.values() for m in OLD.finditer(p)])
+check("...and the whole README names neither the old route nor the old setting, and says certified of no Environment",
+      not re.findall(r"certified-environments|AGENT_CERTIFIED_ENVIRONMENTS|certified Environment|Environment certified", README, re.I),
+      re.findall(r"certified-environments|AGENT_CERTIFIED_ENVIRONMENTS|certified Environment|Environment certified", README, re.I))
+check("The agent: each variant's pip line (the helper library's extra), and the stack check before the entry point loads",
+      all(line in AGENT_PARTS["The agent"] for line in PIP.values()) and "stack check" in AGENT_PARTS["The agent"],
+      AGENT_PARTS["The agent"][-900:])
+check("Certification: a stack is certified, not an Environment, and the stack check decides where this code runs",
+      all(w in AGENT_PARTS["Certification"] for w in ("stack", "stack check", "docs/certification/<framework>.md")),
+      AGENT_PARTS["Certification"][:600])
+create = AGENT_PARTS["Create the agent"]
+check(f"Create the agent: the script's steps name GET {ROUTE}, the newest Environment whose last stack check passed, the pip line when "
+      "none did, and --environment with --view-as",
+      all(w in create for w in (f"GET {ROUTE}", "newest", "last stack check passed", "pip line", "--view-as", "--environment")),
+      create[:600])
+
 code, out, err, log = register("--help")
 check("--help: --environment takes an Environment that has the framework's stack, else the script takes the newest one whose stack "
       "check passed", code == 0 and "stack" in " ".join(out.split()) and not log, (code, out[-600:]))
