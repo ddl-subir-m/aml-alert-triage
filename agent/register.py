@@ -161,7 +161,8 @@ def placeholder(framework):
     return f"<the newest Environment whose last stack check passed for {framework} in GET {ENVIRONMENTS}>"
 
 
-def named(e):
+def environment_label(e):
+    """How the script's text names an Environment of the route's answer: "<name> (<id>)", or only its ID when it has no name."""
     return f"{e['name']} ({e['id']})" if e.get("name") else e["id"]
 
 
@@ -190,7 +191,7 @@ def passed_environment(base, view_as, framework):
     listed = [e for e in entry.get("environments") or [] if isinstance(e, dict) and e.get("id")]
     passed = [e for e in listed if (e.get("stackCheck") or {}).get("result") == "passed"]
     if not passed:
-        refused = "".join(f"  {named(e)}: {e['stackCheck'].get('refusal')}\n" for e in listed
+        refused = "".join(f"  {environment_label(e)}: {e['stackCheck'].get('refusal')}\n" for e in listed
                           if (e.get("stackCheck") or {}).get("result") == "refused")
         label = entry.get("label") or f"{framework} stack"
         raise Stop(f"No Environment that the App lists for you has passed the stack check for {framework} (GET {ENVIRONMENTS}), so "
@@ -202,7 +203,7 @@ def passed_environment(base, view_as, framework):
                    "the first Job of an agent on it, and the script can then choose it by itself.")
     e = max(passed, key=lambda e: str(e["stackCheck"].get("checkedAt") or ""))   # ISO 8601 times of one format: text order is time order
     c = e["stackCheck"]
-    print(f"The Environment for {framework}: {named(e)}. Its last stack check passed with the {c.get('stackName')} (revision "
+    print(f"The Environment for {framework}: {environment_label(e)}. Its last stack check passed with the {c.get('stackName')} (revision "
           f"{c.get('revisionId')}, {c.get('checkedAt')}).", flush=True)
     return e["id"]
 
