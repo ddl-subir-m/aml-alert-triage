@@ -1,10 +1,18 @@
 """The three framework agents of the triage (domino-agent-service spec #673, ADR 0071): the agent folders langgraph/, crewai/ and
-hand-written/, each a ready-made agent with no code, seen from outside: their files, and `domino-agent check` of the released command
-on each folder.
+hand-written/, each a ready-made agent with no code, seen from outside:
+  - their files: definition.md and instructions.md, and no code folder (so no entry point);
+  - the instructions of the four folders: the three framework folders have one text, and the harness agent's (harness/) has the same
+    lines in the same order, with the tools' harness names, but for the lines of each lane; and the AML rules in that text;
+  - what went away: no file names the shared definition's folder, its registration script, its entry points of one line or the
+    registration check, and the triage has no code;
+  - the README's parts on the agent, its certification and its creation (`domino-agent deploy` of each folder, the ID line);
+  - `domino-agent check` of the released command on each folder, and each folder's settings (read with the command's YAML library):
+    today's fields of the framework agent, with its own name, title, framework and Environment.
 
 The command is domino-agent 0.11.0, the first one that reads a framework folder. The check installs it in a new venv, in a temporary
 folder, with this Python's venv and pip (Python 3.10 or later), from PyPI. DOMINO_AGENT_SOURCE replaces what pip installs: a path of
-domino-agent's package folder, or another pip argument (README, "The check" of "Create the agent").
+domino-agent's package folder, or another pip argument (README, "The check" of "Create the agent"). One line per case, with a non-zero
+exit code on any failure. Nothing calls a Domino host.
 
   python tests/check_agent_folders.py
   DOMINO_AGENT_SOURCE=/path/to/domino-agent-service/domino_agent python tests/check_agent_folders.py
@@ -22,6 +30,28 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 FOLDERS = ("langgraph", "crewai", "hand-written")   # one agent folder for each framework
 CLI = "domino-agent==0.11.0"   # the released command: the first one that reads a framework folder
+# Today's fields of the triage's framework agent (the shared definition of AML 34c4197, before these folders), as the folder format
+# writes them. The three folders differ only in the name, the title, the framework and the Environment.
+SHARED = {
+    "description": "Triages one transaction monitoring alert: reads the alert, the customer's profile and transactions in the fake "
+                   "case-management system, then closes the alert, escalates it to a SAR case (a reviewer approves first), or asks "
+                   "the analyst. Fake data only.",
+    "lane": "framework",
+    "client-tools": ["aml_close_alert", "aml_escalate_to_sar"],
+    "model": "sonnet",
+    "limits": {"minutes": 30, "turns": 20, "wait-minutes": 0},
+    "identity": "requester",
+    "on-error": "fail",
+    "access": {"project": "read", "datasets": "none", "attached": "read", "other": "none"},
+    "inputs": [{"type": "project", "required": True}],
+    "tool-servers": ["aml"],
+}
+OWN = {   # folder: (name, title, framework, Environment). The titles are the wizard's names of the frameworks; the Environments are
+    # the default Environments of the Domino test deployment
+    "langgraph": ("aml-alert-triage-langgraph", "AML alert triage", "langgraph", "agent-service-langgraph"),
+    "crewai": ("aml-alert-triage-crewai", "AML alert triage (CrewAI)", "crewai", "agent-service-crewai"),
+    "hand-written": ("aml-alert-triage-hand-written", "AML alert triage (Domino AG-UI SDK)", "domino-agui", "agent-service-ddl-agui"),
+}
 failed = []
 
 
@@ -124,6 +154,75 @@ check("the instructions name the five case-management tools, and no other aml_ n
 gateway = {"domino_", "get_project", "list_projects", "list_datasets", "get_dataset", "list_jobs"}
 check("the instructions name no Domino gateway tool", not [g for g in gateway if g in prompt], [g for g in gateway if g in prompt])
 
+# ------------------------------------------------------------------------------------------------------------- what went away
+# The folders replace agent/: its definition file (agent/definition.json), its registration script (agent/register.py), its three files
+# of one line (the entry points agent/graph.py:build_graph, agent/flow.py:build_flow and agent/handler.py:handler) and the registration
+# check (tests/check_registration.py). No file of the repo names them. A task branch is agent/<task key> (agent/AGT-1, agent/{key}):
+# that is not the folder. This file is left out: it names them.
+GONE = re.compile(r"\bregister\.py\b|\bcheck_registration\b|(?<![\w./-])agent/(?![<{]|AGT-)"
+                  r"|(?<![\w./-])(?:graph\.py:build_graph|flow\.py:build_flow|handler\.py:handler)\b")
+TEXT = (".md", ".py", ".yaml", ".yml", ".json", ".sh", ".txt", ".toml", ".html", ".csv")
+repo_files = [p for p in sorted(ROOT.rglob("*")) if p.is_file() and p.suffix in TEXT
+              and not any(part.startswith(".") or part == "__pycache__" for part in p.relative_to(ROOT).parts)]
+said = [f"{p.relative_to(ROOT)}:{n}: {m.group(0)}" for p in repo_files if p.resolve() != Path(__file__).resolve()
+        for n, ln in enumerate(p.read_text(errors="replace").splitlines(), 1) for m in GONE.finditer(ln)]
+check("no file of the repo names the registration script, agent/, its three entry points or the registration check", not said,
+      said[:12])
+check("agent/ and tests/check_registration.py are gone",
+      not (ROOT / "agent").exists() and not (ROOT / "tests" / "check_registration.py").exists())
+FRAMEWORK_IMPORT = re.compile(r"^\s*(from|import)\s+(domino_agui|langgraph|langchain\w*|crewai|litellm|anthropic|openai|ag_ui\w*)\b", re.M)
+agent_code = sorted(str(p.relative_to(ROOT)) for p in repo_files if p.suffix == ".py" and FRAMEWORK_IMPORT.search(text(p)))
+OTHER_AGENT_CODE = ["governance/check-vulnerability-scan/calls.py",    # the graph's gateway calls, for both paths (spec #499)
+                    "governance/check-vulnerability-scan/graph.py",    # the check Vulnerability scan of spec #388: a fixed graph of its own
+                    "governance/check-vulnerability-scan/rescan.py",   # the graph's schedule path (spec #499)
+                    "tests/check_vulnerability_scan.py"]                # its check, which runs that graph
+check("the triage has no code: no Python file imports domino-agui or an agent framework, but the Vulnerability scan's graph and its "
+      "check", agent_code == OTHER_AGENT_CODE, agent_code)
+
+# -------------------------------------------------------------------------------------------------------------------- the README
+README = text(ROOT / "README.md")
+
+
+def section(title):
+    """The README's `## <title>` part, on one line (the README wraps its lines), up to the next `## `."""
+    part = README.split(f"\n## {title}\n", 1)[1].split("\n## ", 1)[0] if f"\n## {title}\n" in README else ""
+    return " ".join(part.split())
+
+
+PARTS = {t: section(t) for t in ("The agent", "Certification", "Create the agent")}
+check("the README has the sections The agent, Certification and Create the agent", all(PARTS.values()),
+      [t for t, p in PARTS.items() if not p])
+OLD = re.compile(r"certified Environment|Environment certified|certifies (revision|an Environment)|certified (list|revision)|"
+                 r"AGENT_CERTIFIED_ENVIRONMENTS|certified-environments|revision #\d|\.lock\b", re.I)
+check("the README's sections on the agent, its certification and its creation name no certified Environment, no revision list, no "
+      "lock file and no old route", not [m.group(0) for p in PARTS.values() for m in OLD.finditer(p)],
+      [m.group(0) for p in PARTS.values() for m in OLD.finditer(p)])
+check("...and the whole README names neither the old route nor the old setting, and says certified of no Environment",
+      not re.findall(r"certified-environments|AGENT_CERTIFIED_ENVIRONMENTS|certified Environment|Environment certified", README, re.I),
+      re.findall(r"certified-environments|AGENT_CERTIFIED_ENVIRONMENTS|certified Environment|Environment certified", README, re.I))
+agent_part = PARTS["The agent"]
+check("The agent: a table row for each folder, with its title and its Environment",
+      all(f"`{f}/`" in agent_part and f"`{OWN[f][1]}`" in agent_part and f"`{OWN[f][3]}`" in agent_part for f in FOLDERS),
+      agent_part[:600])
+PIP = {"langgraph": 'pip install "domino-agui[langgraph]==0.4.0"', "crewai": 'pip install "domino-agui[crewai]==0.4.0"',
+       "domino-agui": 'pip install "domino-agui[loop]==0.4.0"'}   # each framework's pip line: the newest accepted stack
+check("The agent: each framework's pip line (the helper library's extra), and the stack check before the agent loads",
+      all(line in agent_part for line in PIP.values()) and "stack check" in agent_part, agent_part[-900:])
+check("Certification: a stack is certified, not an Environment, the certification of each stack covers its ready-made agent, and "
+      "a contract test is for own code", all(w in PARTS["Certification"] for w in (
+          "stack", "stack check", "docs/certification/<framework>.md", "ready-made", "domino-agent contract")),
+      PARTS["Certification"][:600])
+create = PARTS["Create the agent"]
+check("Create the agent: `domino-agent deploy` for each folder, with --dry-run first",
+      all(f"domino-agent deploy {f}" in create and f"domino-agent deploy --dry-run {f}" in create for f in FOLDERS), create[:600])
+check("Create the agent: domino-agent 0.11.0 or later, each reviewer as an editor in the wizard (a folder holds no person), and "
+      "`domino-agent environments` for an Environment on another deployment",
+      all(w in create for w in ("domino-agent 0.11.0", "Identity & sharing", "editor", "domino-agent environments")), create[:600])
+check("Create the agent: how to connect a folder to an agent that exists, with the ID line that `domino-agent pull` writes",
+      all(w in create for w in ("ID line", "domino-agent pull", "--agent", "Connected")), create[:600])
+check("Create the agent: the check, with DOMINO_AGENT_SOURCE", "python tests/check_agent_folders.py" in create
+      and "DOMINO_AGENT_SOURCE" in create, create[-800:])
+
 # ------------------------------------------------------------------------------------------------------------- the released command
 source = os.environ.get("DOMINO_AGENT_SOURCE", "").strip() or CLI
 if sys.version_info < (3, 10):
@@ -149,28 +248,6 @@ for f in FOLDERS:
           (ran.returncode, (ran.stdout + ran.stderr)[-600:]))
 
 # ------------------------------------------------------------------------------------------------------------------- the settings
-# Today's fields of the triage's framework agent (the shared definition of AML 34c4197, before these folders), as the folder format
-# writes them. The three folders differ only in the name, the title, the framework and the Environment.
-SHARED = {
-    "description": "Triages one transaction monitoring alert: reads the alert, the customer's profile and transactions in the fake "
-                   "case-management system, then closes the alert, escalates it to a SAR case (a reviewer approves first), or asks "
-                   "the analyst. Fake data only.",
-    "lane": "framework",
-    "client-tools": ["aml_close_alert", "aml_escalate_to_sar"],
-    "model": "sonnet",
-    "limits": {"minutes": 30, "turns": 20, "wait-minutes": 0},
-    "identity": "requester",
-    "on-error": "fail",
-    "access": {"project": "read", "datasets": "none", "attached": "read", "other": "none"},
-    "inputs": [{"type": "project", "required": True}],
-    "tool-servers": ["aml"],
-}
-OWN = {   # folder: (name, title, framework, Environment). The titles are the wizard's names of the frameworks; the Environments are
-    # the default Environments of the Domino test deployment
-    "langgraph": ("aml-alert-triage-langgraph", "AML alert triage", "langgraph", "agent-service-langgraph"),
-    "crewai": ("aml-alert-triage-crewai", "AML alert triage (CrewAI)", "crewai", "agent-service-crewai"),
-    "hand-written": ("aml-alert-triage-hand-written", "AML alert triage (Domino AG-UI SDK)", "domino-agui", "agent-service-ddl-agui"),
-}
 READ = ("import json, sys\n"   # the settings on top of a definition file, as JSON: with the YAML library of the command (ruamel.yaml)
         "from ruamel.yaml import YAML\n"
         "lines = open(sys.argv[1]).read().splitlines(keepends=True)\n"
