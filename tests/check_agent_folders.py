@@ -12,6 +12,7 @@ domino-agent's package folder, or another pip argument (README, "The check" of "
 import atexit
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -47,6 +48,81 @@ def files(folder):
 for f in FOLDERS:
     check(f"{f}/ holds definition.md and instructions.md, and nothing else: no code folder, so no entry point (a ready-made agent)",
           files(f) == ["definition.md", "instructions.md"], files(f))
+
+
+def text(path):
+    try:
+        return path.read_text()
+    except OSError as e:
+        return f"<{e}>"
+
+
+# ------------------------------------------------------------------------------------------------- the instructions of the four
+# The three framework folders have one text. The harness agent (harness/instructions.md) has the same lines, with the names that a
+# harness agent gives the case-management tools (domino_aml_<tool>), but for the lines of each lane: the escalation, the question,
+# rules 6, 7 and 9, and the harness agent's result tool and notes (README, "Where it differs from the framework agents").
+FRAMEWORK_LANE = ("- aml_escalate_to_sar(", "- ask_human(", "6. ", "7. ", "9. ")
+HARNESS_LANE = ("- domino_aml_escalate_to_sar(", "- domino_ask_user(", "- domino_report_result(", "You need no other Domino tool",
+                "Your notes:", "- Task memory:", "- Agent memory:", "- Personal memory:", "6. ", "7. ", "9. ")
+texts = {f: text(ROOT / f / "instructions.md") for f in FOLDERS}
+prompt = texts[FOLDERS[0]]
+check("the instructions of langgraph/, crewai/ and hand-written/ are one text", len(set(texts.values())) == 1,
+      {f: len(t) for f, t in texts.items()})
+harness = text(ROOT / "harness" / "instructions.md")
+
+
+def lane_lines(body, starts):
+    """How many lines of `body` start with each of `starts`."""
+    return [sum(ln.startswith(s) for ln in body.splitlines()) for s in starts]
+
+
+check("each line of a lane is in its text once: in the framework agents' text, the escalation, ask_human and rules 6, 7 and 9",
+      lane_lines(prompt, FRAMEWORK_LANE) == [1] * len(FRAMEWORK_LANE), dict(zip(FRAMEWORK_LANE, lane_lines(prompt, FRAMEWORK_LANE))))
+check("...and in the harness agent's, the escalation, domino_ask_user, domino_report_result, the notes and rules 6, 7 and 9",
+      lane_lines(harness, HARNESS_LANE) == [1] * len(HARNESS_LANE), dict(zip(HARNESS_LANE, lane_lines(harness, HARNESS_LANE))))
+framework_shared = [re.sub(r"(?<![a-z_])aml_", "domino_aml_", ln) for ln in prompt.splitlines()
+                    if ln.strip() and not ln.startswith(FRAMEWORK_LANE)]
+harness_shared = [ln for ln in harness.splitlines() if ln.strip() and not ln.startswith(HARNESS_LANE)]
+check("the harness agent's other lines are the framework agents' other lines, in their order, with the tools' harness names "
+      "(domino_aml_<tool>)", framework_shared == harness_shared and len(framework_shared) > 10,
+      [(a, b) for a, b in zip(framework_shared + [""] * 99, harness_shared + [""] * 99) if a != b][:2] or len(framework_shared))
+
+# --------------------------------------------------------------------------------------------- the AML rules in the instructions
+lines = [ln.lower() for ln in prompt.splitlines()]
+
+
+def rule(name, *words):
+    """One line of the framework agents' instructions says the rule: it holds every one of `words` (case aside)."""
+    check(f"the instructions say: {name}", any(all(w.lower() in ln for w in words) for ln in lines), words)
+
+
+rule("read the alert first", "aml_get_alert", "first")
+rule("a closed or escalated alert gets a report and no write", "closed or escalated", "write nothing", "report")
+rule("read the profile and the transactions before any decision", "aml_get_customer_profile", "aml_get_transactions",
+     "before", "decide")
+rule("close only with a reason code and a rationale", "aml_close_alert", "only with a reason code", "rationale")
+rule("the reason codes", "false_positive", "explained_activity", "duplicate")
+rule("escalate only with a narrative and the supporting transaction IDs", "aml_escalate_to_sar", "only with a narrative",
+     "transaction ids", "support")
+rule("ask the analyst when the evidence is unclear", "unclear", "ask the analyst", "ask_human")
+rule("...unclear means one transaction that doesn't fit the profile and no pattern: ask what it is for before escalating",
+     "unclear when", "no pattern", "ask what the transaction is for before you escalate")
+rule("with no answer, leave the alert open and say why", "no answer", "leave the alert open", "say why")
+rule("after a denied escalation, report the denial and who denied it", "denies", "report the denial", "who denied it")
+rule("...and make no other write", "denies", "no other write")
+heads = ["**Decision**", "**Rationale**", "**Evidence**", "**Action taken**"]
+at = [prompt.find(h) for h in heads]
+check("the instructions end the task with the summary: Decision, Rationale, Evidence, Action taken, in that order",
+      all(i >= 0 for i in at) and at == sorted(at), dict(zip(heads, at)))
+rule("the summary's Evidence names the transaction IDs", "**evidence**", "transaction ids")
+rule("an answer with a SAR case ID means that a reviewer approved the escalation and it ran", "sar case id",
+     "reviewer approved", "only after it ran")
+rule("...so Action taken never says that an escalation that ran still waits for approval", "**action taken**", "no longer waits")
+named = set(re.findall(r"\baml_[a-z_]+", prompt))
+check("the instructions name the five case-management tools, and no other aml_ name",
+      named == {"aml_get_alert", "aml_get_customer_profile", "aml_get_transactions", "aml_close_alert", "aml_escalate_to_sar"}, named)
+gateway = {"domino_", "get_project", "list_projects", "list_datasets", "get_dataset", "list_jobs"}
+check("the instructions name no Domino gateway tool", not [g for g in gateway if g in prompt], [g for g in gateway if g in prompt])
 
 # ------------------------------------------------------------------------------------------------------------- the released command
 source = os.environ.get("DOMINO_AGENT_SOURCE", "").strip() or CLI
