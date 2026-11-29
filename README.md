@@ -2,8 +2,9 @@
 
 The AML alert triage reference workflow for the Domino Agent Service: an agent on the framework lane triages transaction monitoring
 alerts, through a fake case-management system that runs as a Domino-hosted tool server. Escalating an alert to a SAR case needs a
-reviewer's approval. The agent is one definition and three 1-line entry points: it runs on LangGraph, CrewAI or the Anthropic SDK
-(see "The agent"). The same triage is also a harness agent, written as an agent folder (see "The harness agent").
+reviewer's approval. The agent is three agent folders, one for each framework: `langgraph/`, `crewai/` and `hand-written/` (the
+Domino AG-UI SDK's loop on the Anthropic SDK). Each one is a ready-made agent with no code (see "The agent"). The same triage is also
+a harness agent, written as an agent folder (see "The harness agent").
 
 The data is fake. The spec is issue #1; the setup steps come with the build.
 
@@ -218,21 +219,35 @@ that none of the server's tools resets the system.
 
 ## The agent
 
-The agent is one definition, `agent/definition.json`, and three entry points: one for each framework. Each entry point is a 1-line
-file that names a ready-made agent of domino-agui, the platform's helper library (domino-agent-service ADR 0030). The repo has no
-other triage code. The library is on PyPI
-(https://pypi.org/project/domino-agui/). Its source is on GitHub (https://github.com/ddl-subir-m/domino-agui).
+The agent is three agent folders, one for each framework (domino-agent-service ADR 0071). Each folder is a ready-made agent: it has
+a definition file and the instructions, and no code folder and no entry point. So each Job runs the ready-made agent of the
+framework, from the Environment: it is in domino-agui, the platform's helper library (domino-agent-service ADR 0030). The repo has no
+triage code. The library is on PyPI (https://pypi.org/project/domino-agui/). Its source is on GitHub
+(https://github.com/ddl-subir-m/domino-agui).
 
-| Variant | Framework (as the wizard names it) | File: its one line | Entry point |
-|---|---|---|---|
-| LangGraph | LangGraph | `agent/graph.py`: `from domino_agui.langgraph import build_graph` | `agent/graph.py:build_graph` |
-| CrewAI | CrewAI | `agent/flow.py`: `from domino_agui.crewai import build_flow` | `agent/flow.py:build_flow` |
-| Anthropic SDK | Domino AG-UI SDK | `agent/handler.py`: `from domino_agui.loop import handler` | `agent/handler.py:handler` |
+| Folder | Framework (as the wizard names it) | Title | `name` | Environment on the Domino test deployment |
+|---|---|---|---|---|
+| `langgraph/` | LangGraph | `AML alert triage` | `aml-alert-triage-langgraph` | `agent-service-langgraph` |
+| `crewai/` | CrewAI | `AML alert triage (CrewAI)` | `aml-alert-triage-crewai` | `agent-service-crewai` |
+| `hand-written/` | Domino AG-UI SDK: a loop written by hand on the model's SDK, with no framework | `AML alert triage (Domino AG-UI SDK)` | `aml-alert-triage-hand-written` | `agent-service-ddl-agui` |
+
+| File | What it holds |
+|---|---|
+| `<folder>/definition.md` | The settings, as YAML between two `---` lines. Each field is on domino-agent-service's reference page, `docs/definition-file.md` (https://github.com/etanlightstone/domino-agent-service/blob/main/docs/definition-file.md). The three files are the same, but for `name`, `title`, `framework` and `environment`. |
+| `<folder>/instructions.md` | The instructions: the AML rules. They become the agent's system prompt. The three files are one text. |
+
+The settings of each folder: the framework lane (`lane: framework`), the folder's framework with no `entry-point`, the tool server
+`aml` with every tool, the client-side tools `aml_close_alert` and `aml_escalate_to_sar`, the model alias `sonnet` with the acting
+identity's grants, at most 30 minutes and 20 model calls for each Job, no wait for an answer (`wait-minutes: 0`: a question to the
+analyst ends the Job at once, and the answer starts a new Job), one required project input, project files read only, no project
+datasets, the resources attached to the task read only, no other resource, the requester as the acting identity, and
+`on-error: fail`. These are the values that the three variants shared before the folders. A framework agent always runs as a Domino
+Job.
 
 The three ready-made agents do the same things for the platform (the agent contract, in domino-agent-service's GLOSSARY):
 
 - The model client follows `AGENT_MODEL_FORMAT` (`anthropic` is Anthropic Messages, else OpenAI chat) and `AGENT_MODEL` (the alias).
-  The definition's alias is `sonnet`, a Claude model, so the Anthropic SDK variant calls the Anthropic SDK.
+  The folders' alias is `sonnet`, a Claude model, so the Domino AG-UI SDK variant calls the Anthropic SDK.
 - Agent-side tools are the tools that the relay lists (MCP at `$AGENT_SERVICE_URL/mcp`, with `$SESSION_TOKEN`), such as the
   case-management system's read tools. The relay client waits up to 300 seconds for an answer (the platform needs at least 60). A
   denial is the tool's answer.
@@ -240,23 +255,23 @@ The three ready-made agents do the same things for the platform (the agent contr
   call to one ends the AG-UI run, and its answer comes in a later AG-UI run (for an escalation, after a reviewer's approval).
 - `ask_human` asks the analyst a question with an interrupt, with an optional expiry. When no answer comes in time, the agent is
   told so, and gets no answer. The tool's result is then "No answer came before the question expired, so it was cancelled." It says
-  only what happened: spec #1 says an unanswered question never becomes a decision (story 8). What the agent does then is its system
-  prompt's rule 7: leave the alert open and say why. (The text was this repo's own; the library took it, ADR 0030 decision 6.)
-- The system prompt is the AG-UI run's context: the agent's system prompt from its definition (the AML instructions), the
-  platform's operating rules and the task brief. The code has no AML instructions, so the three variants follow the same rules.
+  only what happened: spec #1 says an unanswered question never becomes a decision (story 8). What the agent does then is its
+  instructions' rule 7: leave the alert open and say why. (The text was this repo's own; the library took it, ADR 0030 decision 6.)
+- The system prompt is the AG-UI run's context: the agent's system prompt (the folder's `instructions.md`, the AML rules), the
+  platform's operating rules and the task brief. No code has AML instructions, so the three variants follow the same rules.
 
 Each variant runs on an Environment that has the stack of its framework: the framework, its bridge, the helper library and each
 package that they need, each at one exact version (a stack, in domino-agent-service's GLOSSARY). The helper library's extra installs
 the stack with one pip line. The wizard's Environment step shows the line to copy, with the newest version:
 
-| Variant | The pip line of its stack |
+| Folder | The pip line of its stack |
 |---|---|
-| LangGraph | `pip install "domino-agui[langgraph]==0.4.0"` |
-| CrewAI | `pip install "domino-agui[crewai]==0.4.0"` |
-| Anthropic SDK | `pip install "domino-agui[loop]==0.4.0"` |
+| `langgraph/` | `pip install "domino-agui[langgraph]==0.4.0"` |
+| `crewai/` | `pip install "domino-agui[crewai]==0.4.0"` |
+| `hand-written/` | `pip install "domino-agui[loop]==0.4.0"` |
 
-Each Job runs the stack check before it loads the entry point: it compares the Environment's Python and packages with the stacks that
-the agent service accepts (domino-agent-service ADR 0070). A named package (the framework, its bridge, the model SDKs or the helper
+Each Job runs the stack check before it loads the agent: it compares the Environment's Python and packages with the stacks that the
+agent service accepts (domino-agent-service ADR 0070). A named package (the framework, its bridge, the model SDKs or the helper
 library) at another version refuses the Job, and the refusal gives the pip line. Another package of the stack at another version is a
 warning in the transcript, and the run goes on. A package that the stack doesn't have is your own, so you can add packages to the
 same pip line. The ready-made agents came with domino-agui 0.2.0, and each accepted stack has domino-agui 0.2.0 or later, so a variant
@@ -274,17 +289,18 @@ What gets certified is a stack, not an Environment (domino-agent-service ADR 007
 each stack, on each of its Python versions, when the stack is released. The agent service then accepts that stack, and the stack check
 of each Job decides whether an Environment has it. An operator runs nothing, and keeps no list.
 
-The three entry points are the same lines as domino-agent-service's examples (`examples/langgraph/graph.py`,
-`examples/crewai/flow.py`, `examples/domino_agui/anthropic_agent.py`). So the certification of each stack covers this repo's code
-too, on each Environment where the stack check passes. The records of each stack are domino-agent-service's
-`docs/certification/<framework>.md`.
+The three folders are ready-made agents, with no code of this repo. So the certification of each stack covers its ready-made agent,
+on each Environment where the stack check passes. The records of each stack are domino-agent-service's
+`docs/certification/<framework>.md`. The contract test (`domino-agent contract`, domino-agent-service ADR 0071) runs the tests C1 to
+C10 on an author's own code: a folder with `code/` and an `entry-point`. A folder with no entry point has no own code, so the command
+refuses it, and it needs no contract test.
 
 On November 10, 2026, C1 ran on each variant, in both formats, in the new images (domino-agui 0.2.0):
 
 | | |
 |---|---|
 | Date | November 10, 2026 |
-| Agent | this repo's `agent/` folder at AML commit `9e9ac10` as `--code`, so the entry points were `graph.py:build_graph`, `flow.py:build_flow` and `handler.py:handler` |
+| Agent | the three entry points of one line of AML commit `9e9ac10`, as `--code`: each one named a ready-made agent of domino-agui |
 | Suite | domino-agent-service `feat/148-ready-made-agents` at `2af79f9`: `tests/certify/certify.py --only C1` |
 | Images | built from that commit's `environments/agent-<framework>.dockerfile` on its local stand-in base (`python:3.12-slim`), not on the Domino Standard Environment |
 | Platform | linux/arm64: Docker Desktop on an Apple silicon Mac |
@@ -297,99 +313,124 @@ On November 10, 2026, C1 ran on each variant, in both formats, in the new images
 | Anthropic SDK | `domino-agents-domino-agui:71d95ad2c406` | domino-agui 0.2.0, anthropic 2.1.0, openai 3.36.0 | pass (3 of 3 checks) | pass (3 of 3 checks) |
 
 C1's checks: the task finishes and its result is the model's answer, the agent server started in the sandbox on the project's commit
-and the Environment's revision, and `/health` reports the versions. So each 1-line file loads in its framework's image and serves a
-turn.
+and the Environment's revision, and `/health` reports the versions. So each entry point of that time loaded in its framework's image
+and served a turn.
 The suite's own output names a commit of its copy of the code, not an AML commit.
 
-On October 29, 2026, the hand-written LangGraph graph that `agent/graph.py` was then (AML commit `da10cd0`) passed C1 to C10 in both
+On October 29, 2026, the LangGraph graph that this repo then had as its own code (AML commit `da10cd0`) passed C1 to C10 in both
 formats: 39 checks in each, in 95 seconds, on domino-agent-service `main` at `7561668`. That code is in this repo's git history.
-
-Run it again with Docker running, with domino-agent-service's own Python (its `.venv`). `--code` is copied whole (only `.git` and
-`__pycache__` are left out), so give it a clean copy of the committed code, never a folder with `.venv/`. Keep `--out` outside the
-domino-agent-service clone; `PYTHONDONTWRITEBYTECODE=1` and `-B` keep the clone unchanged. One run for each variant:
-
-```
-mkdir /tmp/aml-code && git archive HEAD | tar -x -C /tmp/aml-code      # in this repo
-cd /path/to/domino-agent-service
-PYTHONDONTWRITEBYTECODE=1 .venv/bin/python -B tests/certify/certify.py --framework langgraph --entrypoint agent/graph.py:build_graph \
-  --code /tmp/aml-code --out /tmp/aml-certify-langgraph
-PYTHONDONTWRITEBYTECODE=1 .venv/bin/python -B tests/certify/certify.py --framework crewai --entrypoint agent/flow.py:build_flow \
-  --code /tmp/aml-code --out /tmp/aml-certify-crewai
-PYTHONDONTWRITEBYTECODE=1 .venv/bin/python -B tests/certify/certify.py --framework domino-agui --entrypoint agent/handler.py:handler \
-  --code /tmp/aml-code --out /tmp/aml-certify-domino-agui
-```
-
-For one test in one format, add `--only C5 --formats openai`. Run it again when an entry point changes.
 
 ## Create the agent
 
-These steps create this workflow's agent. The steps for any framework agent are in domino-agent-service's author guide,
-`docs/build-a-framework-agent.md` (https://github.com/etanlightstone/domino-agent-service/blob/main/docs/build-a-framework-agent.md).
-
-Create the agent in the platform App's wizard. `agent/register.py` does the same through the App's API, from the definition file
-`agent/definition.json`: use it when you want the definition in git, or when you don't use the UI. Create one variant, or all three:
-each variant is its own agent, with its own name.
-
-| Variant | Name | Framework (in the wizard) | Entry point | `register.py --framework` |
-|---|---|---|---|---|
-| LangGraph | `AML alert triage` | LangGraph | `agent/graph.py:build_graph` | `langgraph` (the default) |
-| CrewAI | `AML alert triage (CrewAI)` | CrewAI | `agent/flow.py:build_flow` | `crewai` |
-| Anthropic SDK | `AML alert triage (Domino AG-UI SDK)` | Domino AG-UI SDK | `agent/handler.py:handler` | `domino-agui` |
-
-The LangGraph variant keeps the name and the entry point that it had, so the agent that exists stays that variant. The name's
-suffix is the wizard's name for the framework.
-
-Both ways make the same agent for a variant: the framework lane, the variant's framework and entry point, the tool server `aml`,
-the client-side tools `aml_close_alert` and `aml_escalate_to_sar`, a Claude alias, a Domino Job on an Environment that has the
-framework's stack, one required project input, project access `read`, data access `none`, the identity `triggering_user`, restricted
-access, and the AML rules as its system prompt. Only the name, the framework, the entry point and the Environment differ between
-the variants.
+`domino-agent deploy` registers each folder from git: one agent for each folder, with the folder's title. Deploy one folder, or all
+three. The steps for any framework agent are in domino-agent-service's author guide, `docs/build-a-framework-agent.md`
+(https://github.com/etanlightstone/domino-agent-service/blob/main/docs/build-a-framework-agent.md). The wizard is the second way: "In
+the wizard" below.
 
 The platform App (`agent-framework-smoke`) has extended identity (domino-agent-service #138): each person opens it as themselves,
 with no view-as switch and no console command.
 
-### Before you create it
+### Before you deploy
 
 1. The case-management App is on the platform App's tool server list with the name `aml`, with its tools marked and approval on
-   `escalate_to_sar` (steps 3 to 5 of "Set it up on Domino"). The wizard offers only the tool servers on the list, and the App
-   refuses an agent that names another one.
-2. You know the Domino user name of each reviewer. A reviewer must be another person: the approvers of an escalation are the
-   agent's owner and editors, minus the analyst who asked. Any one of them approves or denies: one decision is enough.
-3. Each reviewer can open the platform App. When its access is "Invited users only", invite them. The first time a person opens
-   the App, Domino shows a consent page: they allow it.
-4. You can use an Environment that has the stack of the variant's framework: its pip line is in "The agent". The operator's default
-   Environment of each framework has it. For more packages, build your own Environment with them in the same pip line. The App
-   remembers the last stack check of each Environment: the wizard lists first the Environments whose last stack check passed, with the
-   stack's name, and the script takes the newest of them (`GET api/platform/framework-environments`). An Environment gets its first
-   stack check with the first Job of an agent on it. Before that, choose it in the wizard, or give its ID to the script with
-   `--environment`. On the Domino test deployment, the three framework Environments that exist run with no rebuild: their stacks are
-   accepted (domino-agui 0.3.0 in the LangGraph Environment, 0.2.0 in the CrewAI and the Domino AG-UI SDK Environments).
+   `escalate_to_sar` (steps 3 to 5 of "Set it up on Domino"). The agent service refuses a folder that names a tool server that isn't
+   on the list.
+2. The platform App takes framework folders: it is published from `main` of domino-agent-service, with spec #673 merged.
+3. You have the `domino-agent` command, domino-agent 0.11.0 or later: `pip install --upgrade domino-agent` (Python 3.10 or later,
+   with git). It needs only `ruamel.yaml`. An older `domino-agent` refuses a framework folder.
+4. The Environment of each folder is on your deployment, and has the stack of its framework (the pip lines are in "The agent"). The
+   folders name the default Environments of the Domino test deployment, whose stacks are accepted: the table in "The agent". On
+   another deployment, write in each folder's `environment` line the name of an Environment whose stack check passed:
+   `domino-agent environments --framework langgraph` (or `crewai`, `domino-agui`) lists them. An Environment gets its first stack
+   check with the first Job of an agent on it. For more packages, build your own Environment with them in the same pip line.
+5. You know the Domino user name of each reviewer. A reviewer must be another person: the approvers of an escalation are the
+   agent's owner and editors, minus the analyst who asked. Any one of them approves or denies: one decision is enough. Each reviewer
+   can open the platform App. The first time a person opens it, Domino shows a consent page: they allow it.
+
+### Deploy it
+
+In a Domino Workspace, in this repo, on a commit (the folder must have no changes that aren't committed). The command signs in with
+the Workspace's token. On a laptop, also set `DOMINO_TOKEN` to your Domino token.
+
+```
+export AGENT_SERVICE_URL=https://<apps host>/apps-internal/<App ID>      # the platform App's URL, as Domino gives it
+domino-agent deploy --dry-run langgraph
+domino-agent deploy langgraph
+domino-agent deploy --dry-run crewai
+domino-agent deploy crewai
+domino-agent deploy --dry-run hand-written
+domino-agent deploy hand-written
+```
+
+- `--dry-run` runs every check, the agent service's too (the tool server, the Environment and the model), and registers nothing:
+  `Dry run: would create AML alert triage`.
+- `deploy` prints `Created AML alert triage (agt_...)`, the agent's page, what changed, and the commit that it records. A deploy of
+  the same folder again says `No change for ...`. A deploy after a change to the folder updates the same agent.
+- You are the agent's owner, and at first only you can use and edit it. Open the agent's page, click Edit, and in Identity & sharing
+  add each reviewer as an editor. The folder holds no user names, and a deploy never changes who may use or edit the agent.
+- Each task names a project, and runs as a Domino Job in that project, as the analyst. Any project that the analyst can start Jobs
+  in works: the agent's settings come from the agent service, and the ready-made agent from the Environment. No file of the project
+  is the agent's code.
+
+| What it says | What to do |
+|---|---|
+| `aml is not on the tool server list` | Add the tool server (step 1 of "Before you deploy"), then deploy again |
+| `Domino has no Environment named ...` | Write the name of an Environment of your deployment whose stack check passed (`domino-agent environments`), commit, then deploy again |
+| The agent service's refusal of `lane`, then `The agent service is older than this domino-agent` | Publish the platform App from `main` of domino-agent-service (step 2) |
+| `domino-agent` itself refuses `lane: framework` ("only harness agents") and `framework` ("not a known field") | Update `domino-agent` to 0.11.0 or later (step 3) |
+| `the folder has changes that are not committed` | Commit them, then deploy again |
+| `Sign-in problem, not about the agent folder` | Check `DOMINO_TOKEN`, or open the platform App once in your browser (the consent page) |
+| Another refusal of a field (`<folder>/definition.md:<line>: ...`) | The line names the field and the fix. The fields are on the reference page |
+
+### Connect a folder to an agent that exists
+
+A variant that you made before the folders (in the wizard, or through the App's API) is a wizard agent. Its entry point names a file
+of one line that this repo no longer has, so its next task fails. Connect the folder to it: the agent keeps its ID, its tasks, its
+history, its sharing and its triggers, and its definition becomes the folder's, with no entry point. Do it before the first deploy of
+that folder: when the folder's `name` is a registered agent already, a deploy refuses the ID of another agent.
+
+1. Write the agent's folder with `domino-agent pull`, in a new folder outside this repo:
+
+   ```
+   domino-agent pull /tmp/aml-old-agent --agent <the agent's ID>
+   ```
+
+   Its `definition.md` has the ID line: `id: agt_...`, the agent's ID as one line below `name`.
+2. Copy only the ID line into the `definition.md` of the folder of the agent's framework, below `name`: for example
+   `langgraph/definition.md` for the LangGraph variant. A deploy can't change the framework of an agent. Commit it on your own
+   branch, then push it.
+3. `domino-agent deploy langgraph`. The output says "Updated", the agent's title and ID, and a notice that starts with "Connected".
+
+An ID line names an agent of one deployment. On another deployment, a deploy skips it with a notice, and the `name` decides. Keep it
+on your own branch: a deploy that selects an agent that you can't edit is refused, so an ID line of your agent in `main` stops the
+deploy of each other person.
 
 ### In the wizard
 
-Open the platform App as the analyst. You are the agent's owner. Do these steps once for each variant that you create, with the
-variant's name, framework and entry point from the table above.
+The second way: open the platform App as the analyst. You are the agent's owner. Do these steps once for each variant that you
+create, with the folder's title, framework and Environment from the table in "The agent". A wizard agent is not connected to a
+folder: a change of the folder doesn't reach it ("Connect a folder to an agent that exists" connects it).
 
 1. **Agents > New agent.**
-2. **Basics.** Click "Your own agent code" (the framework lane). Name: the variant's name, for example `AML alert triage (CrewAI)`.
+2. **Basics.** Click "Your own agent code" (the framework lane). Name: the folder's title, for example `AML alert triage (CrewAI)`.
    Where can it work: Any project. Keep "Project required as trigger input" on. Next.
 3. **Model & runtime.**
-   - Framework: the variant's framework (LangGraph, CrewAI or Domino AG-UI SDK). Entry point: the variant's, for example
-     `agent/flow.py:build_flow`. The field's example is the same path.
-   - Environment: one with the framework's stack (see "Before you create it"). The list shows first the Environments whose last
-     stack check passed for the framework, with the stack's name, then the ones with no stack check yet, then the ones whose last
-     stack check refused them, with the reason. With exactly one that passed, it is already selected. The step also shows the
-     framework's pip line to copy.
+   - Framework: the folder's framework (LangGraph, CrewAI or Domino AG-UI SDK). Entry point (optional): leave it empty. The agent
+     then runs the ready-made agent of the framework, as the folder's agent does.
+   - Environment: one with the framework's stack (see "Before you deploy"). The list shows first the Environments whose last stack
+     check passed for the framework, with the stack's name, then the ones with no stack check yet, then the ones whose last stack
+     check refused them, with the reason. With exactly one that passed, it is already selected. The step also shows the framework's
+     pip line to copy.
    - Model: `sonnet`. Model access: Whoever triggers it.
    - Max minutes per Job: 30. Max model calls per Job: 20. Wait for answers: 0 (a question to the analyst ends the Job at once,
      and the answer starts a new Job).
    - Next.
 4. **Instructions & behaviors.**
-   - System prompt: paste the AML rules. They are the definition file's `systemPrompt`, the same for each variant. To print them,
-     run this in the repo:
+   - System prompt: paste the AML rules: the folder's `instructions.md`, the same text in each folder. To print it, run this in the
+     repo:
 
      ```
-     python3 -c "import json; print(json.load(open('agent/definition.json'))['systemPrompt'])"
+     cat langgraph/instructions.md
      ```
 
      The label says "(optional)", but this agent needs the prompt: the AML rules are in the prompt, not in the code (see "The
@@ -403,15 +444,16 @@ variant's name, framework and entry point from the table above.
    - Tool servers: tick `aml` (All tools).
    - Client-side tools: the wizard picks `aml_escalate_to_sar` by itself, because it needs approval. Add `aml_close_alert`.
    - Next.
-7. **Review.** The Framework card shows the framework, the entry point, the Environment with its last stack check, and both
-   client-side tools. Click **Create agent**. The agent's page opens.
+7. **Review.** The Framework card shows the framework, "Ready-made agent" as the entry point, the Environment with its last stack
+   check, and both client-side tools. Click **Create agent**. The agent's page opens.
 
 To change the agent later, open its page and click Edit. The lane and the framework can't change after the agent is created: for
 another framework, create that variant.
 
 ### Created in the wizard, November 10, 2026
 
-The operator walked these steps on the Domino test deployment. Every step passed.
+The operator walked the wizard's steps of that time on the Domino test deployment, with the entry point of a file of one line. Every
+step passed.
 
 | | |
 |---|---|
@@ -428,129 +470,53 @@ The operator walked these steps on the Domino test deployment. Every step passed
 | A-1002 | 3 reads, then `aml_escalate_to_sar` waited for approval. The reviewer approved it in the Inbox, and the next Job sent it. Decision: escalated, with a SAR case ID. The case board showed A-1002 escalated. |
 | Edit | The wizard opened with the lane and the framework greyed. Max model calls per Job changed from 20 to 25, and both client-side tools stayed. |
 
-### With the API: `register.py`
+### Where the platform differs from spec #1
 
-The agent's definition is one file in git: `agent/definition.json`, for the three variants. It is the body that the platform App's
-`POST api/agents` takes, less what the script sets for a variant: the name's suffix, the framework block's name and entry point, and
-the Environment. A change to the definition is a commit, and the agent page shows the system prompt.
+- **The model.** The spec says "a Claude alias". The folder says `model: sonnet`, and the agent service stores
+  `{"source": "gateway", "models": ["sonnet"], "access": "acting"}`. `acting` uses the LLM Gateway grants of the identity that the
+  agent acts as (the analyst), and needs no stored token.
+- **The tool server first.** The agent service refuses the folder until `aml` is on its tool server list. So the operator adds `aml`
+  on the Tool servers page before the deploy.
+- **The Environment and its revision.** The folder names its Environment by its name in Domino, and the agent service finds its ID. A
+  session runs on the Environment revision of its first Job (domino-agent-service ADR 0070 decision 11), so a revision in the folder
+  would do nothing.
+- **The people.** The folder names no person: the analyst who deploys it is its owner, and the reviewers are editors that the owner
+  adds in the wizard.
 
-`agent/register.py` creates one variant on the platform App, or updates it when the App has an agent with the variant's name. It uses
-the stdlib only, so it runs on the Domino Standard Environment. Do the steps of "Before you create it" first.
+The folders' other values are choices, not platform rules: at most 30 minutes and 20 model turns for each Job; `wait-minutes: 0` (a
+question to the analyst ends the Job at once, and the answer starts a new Job); `on-error: fail`; and `access.attached: read` and
+`access.other: none` (as the smoke test has them).
 
-#### Run it
-
-In a Domino Workspace, in this repo:
-
-```
-python agent/register.py --print --reviewer <reviewer> --framework crewai
-python agent/register.py --app https://<apps host>/apps-internal/<App ID> --reviewer <reviewer>
-python agent/register.py --app https://<apps host>/apps-internal/<App ID> --reviewer <reviewer> --framework crewai
-python agent/register.py --app https://<apps host>/apps-internal/<App ID> --reviewer <reviewer> --framework domino-agui
-python agent/register.py --app https://<apps host>/apps-internal/<App ID> --reviewer <reviewer 1> --reviewer <reviewer 2>
-```
-
-- `--framework langgraph|crewai|domino-agui` is the variant (the table in "Create the agent"): the name's suffix, and the framework
-  block's name and entry point. The client-side tools are the same for each. Without it, the script creates or updates the
-  LangGraph variant, `AML alert triage`, as before.
-
-- `--reviewer` is required. Give it once for each reviewer. Each run sets the whole `editors` list, so name every reviewer each
-  time: a reviewer that you leave out is no longer an editor. An editor can also change the agent, not only approve.
-- `--print` shows the agent body that the script sends (the file as the variant, with you in its `users` list, the reviewers in its
-  `editors` list, and the overrides). It calls nothing, so it doesn't ask the App for the Environment: without `--environment`, the
-  Environment is a placeholder that names `GET api/platform/framework-environments`.
-- `--app` is the platform App's URL as Domino gives it. A vanity URL set through the API doesn't route. A URL that you copy from
-  the browser (with `#/...`) works too.
-- `--model <alias>` uses another LLM Gateway alias. The default is `sonnet`. The smoke test runs on `haiku`.
-- `--environment <ID>` uses that Environment, and the script doesn't ask the App for one. Give an Environment that has the stack of
-  the variant's framework: the App saves the agent on any Environment, and the stack check of its first Job refuses a wrong stack.
-  Without it, the script takes the newest Environment whose last stack check passed (step 2 below).
-- `--view-as` is for a platform App without extended identity (`smoke.py deploy --no-extended-identity`). The Apps proxy then
-  changes your token on its way to the App, so the script also sends your user name in the header `X-Prototype-View-As`, and the
-  App's view-as switch must be on: set the project variable `SMOKE_ALLOW_VIEW_AS=1` in the project that holds the App, then
-  publish the App again. The live check (#7) ran this way. With `--view-as`, give `--environment` too: the App then has no token of
-  yours, so Domino lists the Environments as the App, and the App's answer has no Environment.
-
-The script calls the App as you, with the Workspace's token. With extended identity, the Apps proxy gives the App a token of yours
-that Domino accepts. Your name comes from `DOMINO_STARTING_USERNAME`, else from Domino (`GET /api/users/v1/self`). The steps:
-
-1. `GET api/me`: the App knows you by your token (with `--view-as`: by the header, with its view-as switch on). The script prints
-   how the App knows you.
-2. `GET api/platform/framework-environments` (not with `--environment`): for each framework, the pip line of its stack, and each
-   Environment that Domino lists for you with its last stack check. Of the variant's framework, the script takes the newest
-   Environment whose last stack check passed, and prints its name, its ID, the stack and the revision. When none passed, the script
-   stops: it prints the framework's pip line and the reason of each refusal, and says to give `--environment`.
-3. `GET api/agents`: it finds the agent by the variant's name.
-4. `POST api/agents` when there is none, else `PUT api/agents/<id>`, with the whole body.
-5. It prints the agent's ID and its page: `<App URL>/#/agents/<id>`.
-
-The person who runs the script is the analyst: it puts you in the agent's `users` list. You are also the agent's owner when the
-script creates it. The reviewers are in its `editors` list.
-
-#### When it stops
-
-| What it says | What to do |
-|---|---|
-| Domino didn't accept the token that the Apps proxy gave the App (401) | The App runs without extended identity. Publish it with extended identity (`smoke.py deploy`), or use `--view-as` (above) |
-| The App sees you as another person | Run the script in a Workspace that you started |
-| With `--view-as`: the App checked your token instead of the header (401), or its view-as switch is off | Set `SMOKE_ALLOW_VIEW_AS=1` and publish the App again |
-| With `--view-as`: the App didn't take the header | Something between you and the App drops `X-Prototype-View-As`. Tell the platform team |
-| A redirect (the Apps proxy's sign-in or consent page) | Open the App once in your browser, then run the script again |
-| `toolServers names aml, which isn't in the tool server list` | Add the tool server `aml` (step 1 of "Before you create it"), then run the script again |
-| No Environment that the App lists for you has passed the stack check for the framework (it prints the pip line) | Run it again with `--environment` and the ID of an Environment that has the stack (build one with the pip line). The first Job of an agent on it runs the stack check, and the script can then choose it by itself |
-| With `--view-as`: the App's answer has no Environment | Domino listed the Environments as the App. Run it again with `--environment` |
-| The App didn't list the Environments | The App is older than the list (`GET api/platform/framework-environments`): publish the current one, or give `--environment` |
-| Two agents with its name | Delete all but one on the App, then run the script again |
-| An agent with its name that you can't change | Ask its owner to add you as an editor, or to delete it |
-| Any other refusal | The script prints the App's reason (`{"detail": ...}`) |
-
-Exit code: 0 when the agent is created or updated (or printed), 1 when the App or the Workspace stopped it, 2 when an argument is
-wrong.
-
-#### Where the platform differs from spec #1
-
-The script follows the platform App (domino-agent-service `origin/main`):
-
-- **The model.** The spec says "a Claude alias". The App takes `{"source": "gateway", "models": ["<alias>"], "access": "acting"}`.
-  `acting` uses the LLM Gateway grants of the identity that the agent acts as (the analyst), and needs no stored token.
-- **The tool server first.** The App refuses the agent until `aml` is on its tool server list. So the operator adds `aml` on the Tool
-  servers page before the script runs.
-- **The Environment and its revision.** The definition names no Environment: the script sets the variant's Environment ID, from the
-  stack checks that the App remembers (or `--environment`). A session runs on the Environment revision of its first Job
-  (domino-agent-service ADR 0070 decision 11), so a revision in the body would do nothing.
-- **An update keeps old keys.** `PUT api/agents/<id>` replaces each key that the body has, and keeps the others. The script sends the
-  whole file, so every key in it is replaced. A key that you remove from the file stays on the App.
-- **Names aren't unique.** The App allows two agents with one name. The script stops when it finds two.
-
-The definition's other values are choices, not platform rules: at most 30 minutes and 20 model turns for each Job; `idleWaitMin: 0`
-(a question to the analyst ends the Job at once, and the answer starts a new Job); `onError: fail`; and the guardrails' `named: read`
-and `other: none` (as the smoke test has them).
-
-#### The check
+### The check
 
 ```
-python tests/check_registration.py
+python tests/check_agent_folders.py
 ```
 
-A stdlib script, one line per case, with a non-zero exit code on any failure. It checks every field of the definition and every AML
-rule in its system prompt, each entry point's one line (and that the repo has no other agent code but the Vulnerability scan's graph
-and its check), the print mode for each `--framework` (with a placeholder Environment, and no call), and the script's calls to a small
-fake App on 127.0.0.1: create and update with your token only (extended identity) and with `--view-as`, each variant on the newest
-Environment whose last stack check passed for its framework, each variant with `--environment` (no list asked), no Environment that
-passed (one refused, with its reason; none checked yet; none listed: each time the pip line), `--view-as` with no Environment in the
-App's answer (and why), Domino that couldn't list them, no stack for the framework, an App without the list, an update found by the
-variant's name, a 401 in each way, the App that sees another person, the view-as switch off (both answers), the header dropped, a
-redirect, a refused request (with the hint for the tool server), two agents with one name, an agent you can't change, your name from
-Domino, and no text of the script that says certified. It also checks this README's sections on the agent: the pip lines and the
-stack check, and nothing of the list that the stack check replaced (no revision numbers, no lock file, no old route). It runs the
-script with `python -S`, so a package outside the stdlib fails it. Nothing calls a Domino host. The real calls are proven in the live
-check.
+A stdlib script, one line per case, with a non-zero exit code on any failure. It needs Python 3.10 or later and the network: it
+installs `domino-agent==0.11.0` from PyPI in a new venv, in a temporary folder, and runs `domino-agent check` on each folder. To check
+with another `domino-agent`, such as a checkout of domino-agent-service before a release, set `DOMINO_AGENT_SOURCE` to what pip
+installs in its place:
+
+```
+DOMINO_AGENT_SOURCE=/path/to/domino-agent-service/domino_agent python tests/check_agent_folders.py
+```
+
+It checks each folder's files (no code folder) and its settings, read with the command's YAML library: the values above, with the
+folder's own name, title, framework and Environment, and no other field. It checks the instructions: the three folders have one text,
+and `harness/instructions.md` has the same lines in the same order, with the tools' harness names, but for the lines of each lane (the
+escalation, the question, rules 6, 7 and 9, and the harness agent's result tool and notes). It checks every AML rule in the
+instructions, that no file names the registration script of the time before the folders, its folder, its entry points or its check,
+that the triage has no code (no Python file imports a framework, but the Vulnerability scan's graph and its check), and this README's
+sections on the agent: the pip lines and the stack check, and nothing of the list that the stack check replaced. Nothing calls a Domino
+host. The deploy and a task of each folder are proven in the live check (domino-agent-service #693).
 
 ## The harness agent
 
 The same triage as a harness agent: opencode runs it (the wizard's "Domino Agent Harness (opencode)"), and it has no code. Its
 definition is an agent folder, `harness/` (domino-agent-service spec #220, ADR 0037): `domino-agent deploy` registers it from git.
-The framework agent in `agent/` stays. Set B of the agent folder's live check (domino-agent-service #246) runs the four alerts with
-it.
+The framework agents in `langgraph/`, `crewai/` and `hand-written/` stay. Set B of the agent folder's live check
+(domino-agent-service #246) runs the four alerts with it.
 
 | File | What it holds |
 |---|---|
@@ -558,12 +524,16 @@ it.
 | `harness/instructions.md` | The instructions: the AML rules. They become the agent's system prompt. |
 | `harness/evals/` | Four eval cases, one for each alert of the seed: "The eval cases" below. `deploy` never sends them. |
 
-### Where it differs from the framework agent
+### Where it differs from the framework agents
 
-Where both lanes have a setting, the value is the framework agent's (`agent/definition.json`): the model `sonnet` with the acting
+Where both lanes have a setting, the value is the framework agents' (their `definition.md`): the model `sonnet` with the acting
 identity's grants, the requester as the acting identity (`identity: requester`), the tool server `aml` with every tool, one required
 project input, project files read only, no project datasets, at most 30 minutes and 20 turns for each Job, no wait for an answer
 (`wait-minutes: 0`), and `on-error: fail`. The check compares them.
+
+The instructions are the framework agents' `instructions.md`, with the harness names of the tools, but for the lines of the lane
+below: the escalation, the question, rules 6, 7 and 9, the summary's tool and the notes. `tests/check_agent_folders.py` compares
+them.
 
 - **The tool names.** A harness agent gets a tool server's tools through the relay, which is one MCP server, `domino`, in opencode.
   So it sees `domino_aml_get_alert`, `domino_aml_get_customer_profile`, `domino_aml_get_transactions`, `domino_aml_close_alert` and
@@ -636,7 +606,7 @@ as you.
 
 On each write, the case-management App should record you, the analyst, as who acted (`domino-username`, in "Who acted"), also
 for the escalation that a Job sends after the approval. The live run (#246) measures it. A model's judgment can differ from the
-expected triage, as for the framework agent.
+expected triage, as for the framework agents.
 
 ### Memory
 
@@ -710,8 +680,8 @@ AGENT_SERVICE_REPO=/path/to/domino-agent-service python tests/check_harness_agen
 ```
 
 One line per case, with a non-zero exit code on any failure. Its own part uses the stdlib only: it checks the folder's files (the two files and the eval
-cases), the memory settings and every AML rule in the instructions. The lines that don't depend on the lane must be the framework agent's lines, with the harness
-names of the tools.
+cases), the memory settings and every AML rule in the instructions. That the lines that don't depend on the lane are the framework
+agents' lines, with the harness names of the tools, is `tests/check_agent_folders.py`'s part.
 
 The rest needs the agent service's code: `AGENT_SERVICE_REPO` is the path of a checkout of domino-agent-service's `main`. Without
 it, the check prints a `SKIP:` line for the rest. With it, the check starts that agent service on 127.0.0.1 with a fake Domino (the
@@ -720,7 +690,8 @@ service's seam helper, `tests/agent_folder_seam.py`), and commits the folder in 
 - `domino-agent deploy --dry-run harness` is refused while `aml` isn't on the tool server list, and passes once it is. Nothing is
   registered.
 - `domino-agent deploy harness` registers the agent: the tool server `aml`, the requester as the acting identity, the instructions
-  as its system prompt, and the framework agent's other settings.
+  as its system prompt, and the framework agents' other settings. The check also deploys `langgraph/` in the same agent service, and
+  compares the two agents where both lanes have a setting.
 - A task starts a Domino Job as the analyst. The Job's spec has its session's tools route (only an agent with a tool server gets
   one) and the instructions, at the top of the agent's rules.
 
@@ -873,14 +844,14 @@ To run it again, follow the runbook in domino-agent-service, `tests/live_framewo
 (https://github.com/etanlightstone/domino-agent-service/blob/main/tests/live_framework/README.md). It links to the steps in this
 README. The sections below are the records of each run.
 
-The live check (#7) ran the workflow on the Domino test deployment on October 29, 2026, with the steps above as they were then: `register.py`
-through the view-as switch (`--view-as` today).
+The live check (#7) ran the workflow on the Domino test deployment on October 29, 2026, with the steps above as they were then: the agent was
+registered through the platform App's API, with the view-as switch.
 
 | | |
 |---|---|
 | Platform App | `agent-framework-smoke`, domino-agent-service `main` at `cb9d366`, published with `smoke.py deploy --no-extended-identity` and `SMOKE_ALLOW_VIEW_AS=1` |
 | Case-management App | `aml-case-management`, AML `main` at `a06e213`, on the Domino Standard Environment, state on the dataset `aml-cases` |
-| Agent | Registered with `agent/register.py`, model alias `sonnet`, on the LangGraph Environment revision |
+| Agent | Registered through the platform App's API, model alias `sonnet`, on the LangGraph Environment revision |
 | Analyst | The agent's owner, who started each task |
 | Reviewer | `etan_lightstone`, an editor, through the view-as switch |
 
@@ -899,7 +870,7 @@ Measured:
 
 - **Who acted.** The Apps proxy set `domino-username` on every call to the case-management App, so each close and SAR case named the
   analyst ("Who acted" above).
-- **The view-as header.** `register.py` printed "The App knows you as <your user name> (through the prototype view-as switch)": the
+- **The view-as header.** The registration printed "The App knows you as <your user name> (through the prototype view-as switch)": the
   Apps proxy passes `X-Prototype-View-As` to an App with extended identity off.
 - **The Workspace token.** `POST /reset` from a Workspace in the AML project worked.
 
@@ -938,7 +909,7 @@ check asked for: the A-1003 question and the "Action taken" wording.
 |---|---|
 | Platform App | `agent-framework-smoke`, domino-agent-service `main` at `8c34ea3`, published with `smoke.py deploy --no-extended-identity` and `SMOKE_ALLOW_VIEW_AS=1` |
 | Case-management App | `aml-case-management`, a new version from AML `main` at `a078450`, then `POST /reset` |
-| Agent | A new agent, registered with `agent/register.py` from `a078450`, model alias `sonnet`, on the LangGraph Environment revision |
+| Agent | A new agent, registered through the platform App's API from `a078450`, model alias `sonnet`, on the LangGraph Environment revision |
 | Analyst | The person who started each task |
 | Reviewer | `etan_lightstone`, an editor, through the view-as switch |
 
@@ -953,7 +924,7 @@ Each was a new task, on an open A-1003.
 - **A-1003.** The agent asked the analyst in 3 runs of 3. In the live check, it asked in 0 runs of 2.
 - **"Action taken".** It no longer says that an escalation that ran waits for approval. It still doesn't name the approver.
 - **The platform App's store.** The platform App published from `8c34ea3` had a new store: no agent, and no tool server `aml`.
-  The tool server `aml` was added again (step 3 of "Set it up on Domino"), and `register.py` created a new agent. The live
+  The tool server `aml` was added again (step 3 of "Set it up on Domino"), and a new agent was registered through the App's API. The live
   check's agent and its tasks aren't in that store.
 
 ### Three frameworks, November 11, 2026
@@ -964,7 +935,7 @@ The live check of domino-agent-service #155 ran the workflow on each variant (#1
 |---|---|
 | Platform App | `agent-framework-smoke`, domino-agent-service `feat/148-ready-made-agents` at `50b5e86` (at `69bb8f7` for AGT-124), published with `smoke.py deploy`: extended identity on, the view-as switch off |
 | Case-management App | `aml-case-management`, reset (`POST /reset`) before each variant |
-| Agents | AML `main` at `4e4f012`, registered with `agent/register.py` (one run for each `--framework`), model alias `sonnet`: LangGraph, CrewAI and Anthropic SDK |
+| Agents | AML `main` at `4e4f012`, registered through the platform App's API (one for each framework), model alias `sonnet`: LangGraph, CrewAI and Anthropic SDK |
 | Environments | revision #3 of each (domino-agui 0.2.0); revision #4 of `agent-service-ddl-agui` for AGT-124 |
 | Analyst | The agents' owner, who started each task |
 | Reviewer | A second real person, an editor (no view-as) |
@@ -1000,7 +971,7 @@ images install domino-agui 0.2.0 from PyPI (https://pypi.org/project/domino-agui
 |---|---|
 | Platform App | `agent-framework-smoke`, domino-agent-service `feat/182-domino-agui-pypi` at `adf271f`, published with `smoke.py deploy`: extended identity on, the view-as switch off |
 | Case-management App | `aml-case-management`, reset (`POST /reset`) before each variant |
-| Agents | AML `main` at `50f1fe0`, registered again with `agent/register.py` (one run for each `--framework`), model alias `sonnet`: LangGraph, CrewAI and Anthropic SDK |
+| Agents | AML `main` at `50f1fe0`, registered again through the platform App's API (one for each framework), model alias `sonnet`: LangGraph, CrewAI and Anthropic SDK |
 | Environments | revision #7 of each (domino-agui 0.2.0 from PyPI); the certification suite passed on them in Domino Jobs #271 to #274 |
 | Analyst | The agents' owner, who started each task |
 | Reviewer | A second real person, an editor (no view-as) |

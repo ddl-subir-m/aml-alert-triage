@@ -2,17 +2,17 @@
 seen from outside: its instructions as the agent reads them, the author's `domino-agent deploy --dry-run`, and the agent that a local
 agent service registers from it, with a Job's spec.
 
-With no service, it checks the folder's files and the AML rules in its instructions, as check_registration.py checks the framework
-agent's prompt. The rules that don't depend on the lane are the framework agent's own lines (agent/definition.json), with the names that
-a harness agent gives the case-management tools: domino_aml_<tool>. The spec's opencode config shows why: the federated tools come
-through one MCP server, `domino`.
+With no service, it checks the folder's files and the AML rules in its instructions. The names in them are the ones that a harness
+agent gives the case-management tools: domino_aml_<tool>. The spec's opencode config shows why: the federated tools come through one
+MCP server, `domino`. That the lines that don't depend on the lane are the framework agents' own lines is check_agent_folders.py's part.
 
 With the service (AGENT_SERVICE_REPO, the path of a domino-agent-service checkout with the agent folder; Linux only, as the service's
 app needs it), it starts that service over real HTTP with a fake Domino (the service's seam helper, tests/agent_folder_seam.py), with
 the folder committed in a temporary clone at harness/:
   - `domino-agent deploy --dry-run harness` is refused while `aml` isn't on the tool server list, then passes, and registers nothing.
   - `domino-agent deploy harness` registers the agent: the tool server aml, the requester as the acting identity, the instructions,
-    and the framework agent's other settings where both lanes have them.
+    and the framework agents' other settings where both lanes have them: those of the agent that `domino-agent deploy langgraph`
+    registers from the LangGraph folder, in the same service.
   - A task of it starts a Domino Job as the analyst. The Job's spec has the session's tools route (only an agent with a tool server gets
     one) and the instructions, at the top of the agent's rules.
 With AGENT_SERVICE_REPO unset, or not on Linux, those parts print a SKIP line. No Domino host: the live run is domino-agent-service
@@ -29,7 +29,9 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 FOLDER = ROOT / "harness"
-DEFINITION = ROOT / "agent" / "definition.json"
+FRAMEWORK = ROOT / "langgraph"   # the framework agents' folder that the service part deploys too: crewai/ and hand-written/
+                               # have its settings, but for the name, the title, the framework and the Environment
+ENVIRONMENT = "agent-service-langgraph"   # its Environment, on the fake Domino's list
 SEED = ROOT / "case_server" / "seed.json"
 REMOTE = "https://github.com/ddl-subir-m/aml-alert-triage.git"
 ANALYST = "olivia"   # a person the seam's fake Domino knows: she deploys the folder (its owner) and starts the task
@@ -123,13 +125,6 @@ check("the instructions name the five case-management tools, the question and th
 bare = re.findall(r"(?<![a-z_])aml_[a-z_]+|\bask_human\b", instructions)
 check("they name no tool as a framework agent sees it (aml_<tool>, ask_human): a harness agent has none of those names", not bare, bare)
 
-framework = json.loads(text(DEFINITION) if DEFINITION.is_file() else "{}").get("systemPrompt") or ""
-SHARED = ("- aml_get_alert(", "- aml_get_customer_profile(", "- aml_get_transactions(", "- aml_close_alert(", "1. ", "2. ", "3. ", "4. ",
-          "5. ", "8. ", "**Decision**", "**Rationale**", "**Evidence**", "**Action taken**")
-shared = [re.sub(r"(?<![a-z_])aml_", "domino_aml_", ln) for ln in framework.splitlines() if ln.startswith(SHARED)]
-missing = [ln for ln in shared if ln not in instructions.splitlines()]
-check("the lines that don't depend on the lane (the read and close tools, rules 1 to 5 and 8, the summary) are the framework agent's, "
-      "with the tools' harness names", len(shared) == len(SHARED) and not missing, missing or len(shared))
 
 # --------------------------------------------------------------------------------------------------- the service: deploy and a Job
 service = os.environ.get("AGENT_SERVICE_REPO", "").strip()
@@ -196,7 +191,20 @@ check("it acts as the requester: the analyst who starts the task (triggering_use
       a.get("identity"))
 check("its system prompt is instructions.md", a.get("systemPrompt") == instructions.strip(), (a.get("systemPrompt") or "")[:200])
 
-fw = json.loads(text(DEFINITION) if DEFINITION.is_file() else "{}")
+# The framework agents' settings: the LangGraph folder, deployed by the analyst into the same service. Its Environment is on the fake
+# Domino's list.
+seam.ENVIRONMENTS.append({"id": "env-langgraph", "name": ENVIRONMENT, "isCurated": False, "owner": {"username": "ops"}})
+framework_files = {p.relative_to(FRAMEWORK).as_posix(): p.read_text() for p in sorted(FRAMEWORK.rglob("*")) if p.is_file()} \
+    if FRAMEWORK.is_dir() else {}
+framework_repo = seam.Repo(framework_files, path="langgraph", remote=REMOTE)
+ran = seam.command("deploy", "langgraph", cwd=framework_repo.root, person=ANALYST)
+check("deploy langgraph registers the LangGraph folder's framework agent in the same service", ran.code == 0
+      and ran.out.startswith("Created AML alert triage (agt_"), ran)
+fw = next((x for x in seam.api("GET", "/api/agents", ANALYST).json()
+           if (x.get("registration") or {}).get("name") == "aml-alert-triage-langgraph"), {})
+check("...a framework agent of LangGraph with no entry point (the ready-made agent)",
+      fw.get("lane") == "framework" and (fw.get("framework") or {}).get("name") == "langgraph"
+      and not (fw.get("framework") or {}).get("entrypoint"), (fw.get("lane"), fw.get("framework")))
 
 
 def pick(d, *keys):
@@ -204,17 +212,18 @@ def pick(d, *keys):
 
 
 LIMITS, ACCESS = ("maxRuntimeMin", "maxTurns", "idleWaitMin"), ("project", "data", "named", "other")
-same = {   # where both lanes have a setting: the framework agent's value (agent/definition.json), and the registered agent's
+same = {   # where both lanes have a setting: the framework agents' value (the LangGraph folder's agent), and the harness agent's
     "the model": (fw.get("model"), a.get("model")),
     "the acting identity": (fw.get("identity"), a.get("identity")),
     "the tool servers": (fw.get("toolServers"), a.get("toolServers")),
-    "the inputs": (fw.get("inputs"), [pick(i, "name", "type", "required") for i in a.get("inputs") or []]),
-    "the access": ((fw.get("guardrails") or {}).get("access"), pick((a.get("guardrails") or {}).get("access"), *ACCESS)),
+    "the inputs": ([pick(i, "name", "type", "required") for i in fw.get("inputs") or []],
+                   [pick(i, "name", "type", "required") for i in a.get("inputs") or []]),
+    "the access": (pick((fw.get("guardrails") or {}).get("access"), *ACCESS), pick((a.get("guardrails") or {}).get("access"), *ACCESS)),
     "the limits": (pick(fw.get("execution"), *LIMITS), pick(a.get("execution"), *LIMITS)),
     "the error recovery": (fw.get("onError"), a.get("onError")),
 }
 for what, (want, got) in same.items():
-    check(f"{what}: the framework agent's", want is not None and want == got, {"framework": want, "harness": got})
+    check(f"{what}: the framework agents'", want is not None and want == got, {"framework": want, "harness": got})
 tools = (a.get("guardrails") or {}).get("tools") or {}
 check("it has no shell, web, subagent, Jobs or push tool: only the case-management tools and the relay's",
       tools and not any(tools.get(k) for k in ("bash", "web", "subagents", "jobs", "push")), tools)

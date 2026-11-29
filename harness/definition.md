@@ -1,8 +1,8 @@
 ---
 # The AML alert triage agent on the harness lane (opencode), as an agent folder (domino-agent-service spec #220, ADR 0037).
-# The framework agent in agent/ does the same triage. `domino-agent deploy harness` registers this one. The data is fake.
-# The fields are in domino-agent-service's docs/definition-file.md. This file sets the values of agent/definition.json where both
-# lanes have them: a field left out has that value as its default.
+# The framework agents in langgraph/, crewai/ and hand-written/ do the same triage. `domino-agent deploy harness` registers this one.
+# The data is fake. The fields are in domino-agent-service's docs/definition-file.md. This file sets the framework agents' values where
+# both lanes have them: a field left out has that value as its default.
 name: aml-alert-triage
 title: AML alert triage (harness)
 description: >-
