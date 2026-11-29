@@ -19,9 +19,10 @@ How it calls the App: with the Workspace's token. The platform App has extended 
 that Domino accepts. --view-as is for an App without extended identity (smoke.py deploy --no-extended-identity): the Apps proxy then
 changes the token, so the script also sends your own Domino user name in the header X-Prototype-View-As, and the App's view-as switch
 must be on (SMOKE_ALLOW_VIEW_AS=1 on agent-framework-smoke). It checks GET api/me first, then takes the Environment: --environment,
-else the last one that GET api/platform/certified-environments lists for the framework (it stops when there is none). It finds the
-agent by name (GET api/agents), then sends POST api/agents or PUT api/agents/<id> with the whole body. It prints the agent's ID and
-page URL.
+else, of the Environments that GET api/platform/framework-environments lists for you, the newest one whose last stack check passed for
+the framework. With none, it stops with the framework's pip line: give --environment. With --view-as it always needs --environment,
+because the App then lists the Environments as itself, and its answer has none. It finds the agent by name (GET api/agents), then
+sends POST api/agents or PUT api/agents/<id> with the whole body. It prints the agent's ID and page URL.
 
 Exit code: 0 when the agent is created or updated (or printed), 1 when the App or the Workspace stopped it, 2 when an argument is wrong.
 """
@@ -34,7 +35,7 @@ import urllib.request
 from pathlib import Path
 
 DEFINITION = Path(__file__).resolve().parent / "definition.json"
-CERTIFIED = "api/platform/certified-environments"   # the App's certified Environments: one entry per (Environment, framework) pair
+ENVIRONMENTS = "api/platform/framework-environments"   # for each framework: its pip line, and each Environment with its stack check
 VARIANTS = {   # --framework -> (the name's suffix: the wizard's label for the framework, the 1-line file's entry point)
     "langgraph": ("", "agent/graph.py:build_graph"),   # no suffix: the agent that exists keeps its name, so an update finds it
     "crewai": (" (CrewAI)", "agent/flow.py:build_flow"),
@@ -48,8 +49,6 @@ NO_EXTENDED_IDENTITY = ("It does that when the App runs without extended identit
 HINTS = [   # (a part of the App's reason, what to do)
     ("isn't in the tool server list", "Add the case-management App as the tool server aml on the App's Tool servers page first "
                                       "(README, Create the agent), then run this again."),
-    ("isn't certified for", "Run this again without --environment: the script then takes the one that the App certifies "
-                            f"(GET {CERTIFIED})."),
 ]
 
 
@@ -159,25 +158,54 @@ def page(base, agent_id):
 
 def placeholder(framework):
     """What --print shows as the Environment when --environment names none: it calls nothing, so it can't ask the App."""
-    return f"<the last Environment that GET {CERTIFIED} lists for {framework}>"
+    return f"<the newest Environment whose last stack check passed for {framework} in GET {ENVIRONMENTS}>"
 
 
-def certified_environment(base, view_as, framework):
-    """The App's certified Environment for `framework`: of the entries that GET api/platform/certified-environments lists for it, the
-    last one, as the App does for a revision. -> its ID"""
-    status, data = call(base, view_as, "GET", CERTIFIED)
-    if status != 200 or not isinstance(data, list):
-        raise Stop(f"The App didn't list its certified Environments (GET {CERTIFIED}: {reason(status, data)}). Run this again with "
-                   f"--environment and the ID of an Environment that the App certifies for {framework}.")
-    listed = [c for c in data if isinstance(c, dict) and c.get("framework") == framework and c.get("environmentId")]
-    if not listed:
-        raise Stop(f"The App has no Environment certified for {framework}, so it can't run this variant. GET {CERTIFIED} answered:\n"
-                   f"{json.dumps(data, indent=2)}\nAn operator certifies an Environment revision for {framework} and adds it to "
-                   "AGENT_CERTIFIED_ENVIRONMENTS. Then run this again.")
-    c = listed[-1]
-    name = f"{c['name']} ({c['environmentId']})" if c.get("name") else c["environmentId"]
-    print(f"The Environment certified for {framework}: {name}, revision {c.get('revisionId')}.", flush=True)
-    return c["environmentId"]
+def environment_label(e):
+    """How the script's text names an Environment of the route's answer: "<name> (<id>)", or only its ID when it has no name."""
+    return f"{e['name']} ({e['id']})" if e.get("name") else e["id"]
+
+
+def why_none(answer, view_as):
+    """Why the App's answer has no Environment at all, from its listedAs and error ("" when Domino listed them for you)."""
+    error = answer.get("error")
+    if answer.get("listedAs") == "app":
+        how = ("with --view-as, the App has no token of yours to ask Domino with" if view_as else
+               "the App got no token of yours that Domino's Environments API takes")
+        return f"The App's answer has no Environment, because {how}. The App says: {error}\n"
+    return f"Domino couldn't list the Environments for you: {error}\n" if error else ""
+
+
+def passed_environment(base, view_as, framework):
+    """Of the Environments that GET api/platform/framework-environments lists for you, the newest one whose last stack check passed
+    for `framework` (the latest checkedAt). With none, it stops with the framework's pip line. -> its ID"""
+    status, data = call(base, view_as, "GET", ENVIRONMENTS)
+    if status != 200 or not isinstance(data, dict) or not isinstance(data.get("frameworks"), list):
+        raise Stop(f"The App didn't list the Environments (GET {ENVIRONMENTS}: {reason(status, data)}). The App is older than this "
+                   f"list: publish the current one, or run this again with --environment and the ID of an Environment that has the "
+                   f"stack of {framework}.")
+    entry = next((f for f in data["frameworks"] if isinstance(f, dict) and f.get("framework") == framework), None)
+    if entry is None:
+        raise Stop(f"The App has no stack for {framework} (GET {ENVIRONMENTS}), so it can't run this variant. Run this again with "
+                   "--environment, or with another --framework.")
+    listed = [e for e in entry.get("environments") or [] if isinstance(e, dict) and e.get("id")]
+    passed = [e for e in listed if (e.get("stackCheck") or {}).get("result") == "passed"]
+    if not passed:
+        refused = "".join(f"  {environment_label(e)}: {e['stackCheck'].get('refusal')}\n" for e in listed
+                          if (e.get("stackCheck") or {}).get("result") == "refused")
+        label = entry.get("label") or f"{framework} stack"
+        raise Stop(f"No Environment that the App lists for you has passed the stack check for {framework} (GET {ENVIRONMENTS}), so "
+                   "the script can't choose one.\n" + why_none(data, view_as)
+                   + (f"The last stack check refused these:\n{refused}" if refused else "")
+                   + f"Use an Environment that has the {label}. To build one, its Dockerfile installs it with this line:\n"
+                   f"  {entry.get('pipLine')}\n"
+                   "Then run this again with --environment and the Environment's ID. An Environment gets its first stack check with "
+                   "the first Job of an agent on it, and the script can then choose it by itself.")
+    e = max(passed, key=lambda e: str(e["stackCheck"].get("checkedAt") or ""))   # ISO 8601 times of one format: text order is time order
+    c = e["stackCheck"]
+    print(f"The Environment for {framework}: {environment_label(e)}. Its last stack check passed with the {c.get('stackName')} (revision "
+          f"{c.get('revisionId')}, {c.get('checkedAt')}).", flush=True)
+    return e["id"]
 
 
 def check_me(base, me):
@@ -242,7 +270,8 @@ def main():
     ap.add_argument("--framework", choices=list(VARIANTS), default="langgraph",
                     help="the variant to create: its framework and entry point, and its name's suffix (default: langgraph, no suffix)")
     ap.add_argument("--model", help="an LLM Gateway alias, instead of the file's")
-    ap.add_argument("--environment", help="the ID of an Environment certified for the framework, instead of the one the App lists last")
+    ap.add_argument("--environment", help="the ID of an Environment that has the framework's stack, instead of the newest one whose "
+                                          "stack check passed")
     ap.add_argument("--view-as", action="store_true",
                     help="the App runs without extended identity: send your name in its view-as header (its view-as switch must be on)")
     ap.add_argument("--print", action="store_true", dest="print_only", help="show the agent body, and call nothing")
@@ -267,7 +296,7 @@ def main():
         base, view_as = a.app.split("#")[0].rstrip("/"), (me if a.view_as else None)
         source = check_view_as(base, me) if a.view_as else check_me(base, me)
         print(f"The App knows you as {me} (through the {source}).", flush=True)
-        environment = environment or certified_environment(base, view_as, a.framework)
+        environment = environment or passed_environment(base, view_as, a.framework)
         verb, agent = register(base, view_as, agent_body(reviewers, me, model, environment, a.framework))
     except Stop as e:
         print(e, file=sys.stderr)

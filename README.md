@@ -245,13 +245,23 @@ The three ready-made agents do the same things for the platform (the agent contr
 - The system prompt is the AG-UI run's context: the agent's system prompt from its definition (the AML instructions), the
   platform's operating rules and the task brief. The code has no AML instructions, so the three variants follow the same rules.
 
-Each variant uses only the packages of its framework's certified Environment (domino-agent-service's
-`environments/agent-<framework>.lock`). The repo has no requirements file at its root: Domino installs a root `requirements.txt` at
-the start of each Job, which would change the Environment's packages. The ready-made agents came with domino-agui 0.2.0, so a
-variant runs only on an Environment revision that has domino-agui 0.2.0 or later. On an older revision, the import fails. On the Domino
-test deployment, revision #4 and later of each Environment have them (domino-agent-service #155, November 11, 2026). Revision #7
-installs domino-agui 0.2.0 from PyPI (domino-agent-service #193, November 13, 2026). Revision #8 of the LangGraph Environment installs
-domino-agui 0.3.0 from PyPI (domino-agent-service #516, November 22, 2026).
+Each variant runs on an Environment that has the stack of its framework: the framework, its bridge, the helper library and each
+package that they need, each at one exact version (a stack, in domino-agent-service's GLOSSARY). The helper library's extra installs
+the stack with one pip line. The wizard's Environment step shows the line to copy, with the newest version:
+
+| Variant | The pip line of its stack |
+|---|---|
+| LangGraph | `pip install "domino-agui[langgraph]==0.4.0"` |
+| CrewAI | `pip install "domino-agui[crewai]==0.4.0"` |
+| Anthropic SDK | `pip install "domino-agui[loop]==0.4.0"` |
+
+Each Job runs the stack check before it loads the entry point: it compares the Environment's Python and packages with the stacks that
+the agent service accepts (domino-agent-service ADR 0070). A named package (the framework, its bridge, the model SDKs or the helper
+library) at another version refuses the Job, and the refusal gives the pip line. Another package of the stack at another version is a
+warning in the transcript, and the run goes on. A package that the stack doesn't have is your own, so you can add packages to the
+same pip line. The ready-made agents came with domino-agui 0.2.0, and each accepted stack has domino-agui 0.2.0 or later, so a variant
+runs on each Environment where the stack check passes. The repo has no requirements file at its root: Domino installs a root
+`requirements.txt` at the start of each Job, which would change the Environment's packages.
 
 ## Certification
 
@@ -260,17 +270,14 @@ tools through the relay, client-side tools across AG-UI runs and across Jobs wit
 thread that survives a Job restart, the ready-made agent's own model and tools (C1 to C11), and the task's facts (C12). A scripted
 fake model drives each test, so it doesn't test the AML judgment.
 
+What gets certified is a stack, not an Environment (domino-agent-service ADR 0070). The platform's team runs the suite one time for
+each stack, on each of its Python versions, when the stack is released. The agent service then accepts that stack, and the stack check
+of each Job decides whether an Environment has it. An operator runs nothing, and keeps no list.
+
 The three entry points are the same lines as domino-agent-service's examples (`examples/langgraph/graph.py`,
-`examples/crewai/flow.py`, `examples/domino_agui/anthropic_agent.py`). So the platform's certification of each Environment covers
-this repo's code too:
-
-- LangGraph, revision #8 (domino-agui 0.3.0): C1 to C12 pass in both formats, on a laptop (domino-agent-service #514) and in a Domino
-  Job on the Domino test deployment (#516, November 22, 2026). C12 is new: the task's facts (its ID, its project and a pinned
-  resource) reach the agent.
-- All three, revision #7 (domino-agui 0.2.0): C1 to C11 pass in both formats, on a laptop and in Domino Jobs on the Domino test
-  deployment (#193, November 13, 2026), and before that on revision #4 (November 11, 2026, #155).
-
-Its records are domino-agent-service's `docs/certification/<framework>.md`.
+`examples/crewai/flow.py`, `examples/domino_agui/anthropic_agent.py`). So the certification of each stack covers this repo's code
+too, on each Environment where the stack check passes. The records of each stack are domino-agent-service's
+`docs/certification/<framework>.md`.
 
 On November 10, 2026, C1 ran on each variant, in both formats, in the new images (domino-agui 0.2.0):
 
@@ -290,7 +297,8 @@ On November 10, 2026, C1 ran on each variant, in both formats, in the new images
 | Anthropic SDK | `domino-agents-domino-agui:71d95ad2c406` | domino-agui 0.2.0, anthropic 2.1.0, openai 3.36.0 | pass (3 of 3 checks) | pass (3 of 3 checks) |
 
 C1's checks: the task finishes and its result is the model's answer, the agent server started in the sandbox on the project's commit
-and the certified revision, and `/health` reports the versions. So each 1-line file loads in its framework's image and serves a turn.
+and the Environment's revision, and `/health` reports the versions. So each 1-line file loads in its framework's image and serves a
+turn.
 The suite's own output names a commit of its copy of the code, not an AML commit.
 
 On October 29, 2026, the hand-written LangGraph graph that `agent/graph.py` was then (AML commit `da10cd0`) passed C1 to C10 in both
@@ -311,8 +319,7 @@ PYTHONDONTWRITEBYTECODE=1 .venv/bin/python -B tests/certify/certify.py --framewo
   --code /tmp/aml-code --out /tmp/aml-certify-domino-agui
 ```
 
-For one test in one format, add `--only C5 --formats openai`. Run it again when an entry point changes, or when a certified
-Environment gets a new revision.
+For one test in one format, add `--only C5 --formats openai`. Run it again when an entry point changes.
 
 ## Create the agent
 
@@ -333,8 +340,8 @@ The LangGraph variant keeps the name and the entry point that it had, so the age
 suffix is the wizard's name for the framework.
 
 Both ways make the same agent for a variant: the framework lane, the variant's framework and entry point, the tool server `aml`,
-the client-side tools `aml_close_alert` and `aml_escalate_to_sar`, a Claude alias, a Domino Job on an Environment certified for
-the framework, one required project input, project access `read`, data access `none`, the identity `triggering_user`, restricted
+the client-side tools `aml_close_alert` and `aml_escalate_to_sar`, a Claude alias, a Domino Job on an Environment that has the
+framework's stack, one required project input, project access `read`, data access `none`, the identity `triggering_user`, restricted
 access, and the AML rules as its system prompt. Only the name, the framework, the entry point and the Environment differ between
 the variants.
 
@@ -350,12 +357,13 @@ with no view-as switch and no console command.
    agent's owner and editors, minus the analyst who asked. Any one of them approves or denies: one decision is enough.
 3. Each reviewer can open the platform App. When its access is "Invited users only", invite them. The first time a person opens
    the App, Domino shows a consent page: they allow it.
-4. The platform App has an Environment certified for the variant's framework, on a revision with the ready-made agents
-   (domino-agui 0.2.0 or later; see "The agent"). The wizard lists the certified Environments, and the script asks the App for them
-   (`GET api/platform/certified-environments`). On the Domino test deployment, the platform App `agent-framework-smoke` certifies
-   revision #8 of the LangGraph Environment (domino-agent-service #516, November 22, 2026), and revision #7 of the CrewAI and the
-   Domino AG-UI SDK Environments (#193, November 13, 2026). The App's list keeps LangGraph revision #7 before revision #8, and a
-   LangGraph Job starts on the last one: revision #8.
+4. You can use an Environment that has the stack of the variant's framework: its pip line is in "The agent". The operator's default
+   Environment of each framework has it. For more packages, build your own Environment with them in the same pip line. The App
+   remembers the last stack check of each Environment: the wizard lists first the Environments whose last stack check passed, with the
+   stack's name, and the script takes the newest of them (`GET api/platform/framework-environments`). An Environment gets its first
+   stack check with the first Job of an agent on it. Before that, choose it in the wizard, or give its ID to the script with
+   `--environment`. On the Domino test deployment, the three framework Environments that exist run with no rebuild: their stacks are
+   accepted (domino-agui 0.3.0 in the LangGraph Environment, 0.2.0 in the CrewAI and the Domino AG-UI SDK Environments).
 
 ### In the wizard
 
@@ -368,8 +376,10 @@ variant's name, framework and entry point from the table above.
 3. **Model & runtime.**
    - Framework: the variant's framework (LangGraph, CrewAI or Domino AG-UI SDK). Entry point: the variant's, for example
      `agent/flow.py:build_flow`. The field's example is the same path.
-   - Environment: the Environment certified for that framework. When the App has exactly one, it is already selected. With none,
-     the list is empty and Next stays off (see "Before you create it").
+   - Environment: one with the framework's stack (see "Before you create it"). The list shows first the Environments whose last
+     stack check passed for the framework, with the stack's name, then the ones with no stack check yet, then the ones whose last
+     stack check refused them, with the reason. With exactly one that passed, it is already selected. The step also shows the
+     framework's pip line to copy.
    - Model: `sonnet`. Model access: Whoever triggers it.
    - Max minutes per Job: 30. Max model calls per Job: 20. Wait for answers: 0 (a question to the analyst ends the Job at once,
      and the answer starts a new Job).
@@ -393,8 +403,8 @@ variant's name, framework and entry point from the table above.
    - Tool servers: tick `aml` (All tools).
    - Client-side tools: the wizard picks `aml_escalate_to_sar` by itself, because it needs approval. Add `aml_close_alert`.
    - Next.
-7. **Review.** The Framework card shows the framework, the entry point, the Environment and its revision, and both client-side
-   tools. Click **Create agent**. The agent's page opens.
+7. **Review.** The Framework card shows the framework, the entry point, the Environment with its last stack check, and both
+   client-side tools. Click **Create agent**. The agent's page opens.
 
 To change the agent later, open its page and click Edit. The lane and the framework can't change after the agent is created: for
 another framework, create that variant.
@@ -413,7 +423,7 @@ The operator walked these steps on the Domino test deployment. Every step passed
 
 | Step | Result |
 |---|---|
-| The wizard | The framework list showed LangGraph, CrewAI and Domino AG-UI SDK. CrewAI had no certified Environment, and Next stayed off. An entry point without `:build_graph` showed an error. The wizard picked `aml_escalate_to_sar` by itself. The Review step showed the Framework card. |
+| The wizard | The framework list showed LangGraph, CrewAI and Domino AG-UI SDK. The App of that time listed no Environment for CrewAI, and Next stayed off. An entry point without `:build_graph` showed an error. The wizard picked `aml_escalate_to_sar` by itself. The Review step showed the Framework card. |
 | A-1001 | 3 reads, then `aml_close_alert`. Decision: closed. The case board showed A-1001 closed. |
 | A-1002 | 3 reads, then `aml_escalate_to_sar` waited for approval. The reviewer approved it in the Inbox, and the next Job sent it. Decision: escalated, with a SAR case ID. The case board showed A-1002 escalated. |
 | Edit | The wizard opened with the lane and the framework greyed. Max model calls per Job changed from 20 to 25, and both client-side tools stayed. |
@@ -447,26 +457,28 @@ python agent/register.py --app https://<apps host>/apps-internal/<App ID> --revi
   time: a reviewer that you leave out is no longer an editor. An editor can also change the agent, not only approve.
 - `--print` shows the agent body that the script sends (the file as the variant, with you in its `users` list, the reviewers in its
   `editors` list, and the overrides). It calls nothing, so it doesn't ask the App for the Environment: without `--environment`, the
-  Environment is a placeholder that names `GET api/platform/certified-environments`.
+  Environment is a placeholder that names `GET api/platform/framework-environments`.
 - `--app` is the platform App's URL as Domino gives it. A vanity URL set through the API doesn't route. A URL that you copy from
   the browser (with `#/...`) works too.
 - `--model <alias>` uses another LLM Gateway alias. The default is `sonnet`. The smoke test runs on `haiku`.
-- `--environment <ID>` uses that Environment, and the script doesn't ask the App for one. It must be certified for the variant's
-  framework. Without it, the script takes the certified one that the App lists (step 2 below).
+- `--environment <ID>` uses that Environment, and the script doesn't ask the App for one. Give an Environment that has the stack of
+  the variant's framework: the App saves the agent on any Environment, and the stack check of its first Job refuses a wrong stack.
+  Without it, the script takes the newest Environment whose last stack check passed (step 2 below).
 - `--view-as` is for a platform App without extended identity (`smoke.py deploy --no-extended-identity`). The Apps proxy then
   changes your token on its way to the App, so the script also sends your user name in the header `X-Prototype-View-As`, and the
   App's view-as switch must be on: set the project variable `SMOKE_ALLOW_VIEW_AS=1` in the project that holds the App, then
-  publish the App again. The live check (#7) ran this way.
+  publish the App again. The live check (#7) ran this way. With `--view-as`, give `--environment` too: the App then has no token of
+  yours, so Domino lists the Environments as the App, and the App's answer has no Environment.
 
 The script calls the App as you, with the Workspace's token. With extended identity, the Apps proxy gives the App a token of yours
 that Domino accepts. Your name comes from `DOMINO_STARTING_USERNAME`, else from Domino (`GET /api/users/v1/self`). The steps:
 
 1. `GET api/me`: the App knows you by your token (with `--view-as`: by the header, with its view-as switch on). The script prints
    how the App knows you.
-2. `GET api/platform/certified-environments` (not with `--environment`): the App's certified Environments, one entry for each
-   Environment and framework. The script takes the last one listed for the variant's framework (for a revision, the App also takes
-   the last one listed), and prints its name, ID and revision. When the App lists none for the framework, the script stops and
-   prints the App's answer.
+2. `GET api/platform/framework-environments` (not with `--environment`): for each framework, the pip line of its stack, and each
+   Environment that Domino lists for you with its last stack check. Of the variant's framework, the script takes the newest
+   Environment whose last stack check passed, and prints its name, its ID, the stack and the revision. When none passed, the script
+   stops: it prints the framework's pip line and the reason of each refusal, and says to give `--environment`.
 3. `GET api/agents`: it finds the agent by the variant's name.
 4. `POST api/agents` when there is none, else `PUT api/agents/<id>`, with the whole body.
 5. It prints the agent's ID and its page: `<App URL>/#/agents/<id>`.
@@ -484,9 +496,9 @@ script creates it. The reviewers are in its `editors` list.
 | With `--view-as`: the App didn't take the header | Something between you and the App drops `X-Prototype-View-As`. Tell the platform team |
 | A redirect (the Apps proxy's sign-in or consent page) | Open the App once in your browser, then run the script again |
 | `toolServers names aml, which isn't in the tool server list` | Add the tool server `aml` (step 1 of "Before you create it"), then run the script again |
-| The App has no Environment certified for the framework (it prints the App's list) | An operator certifies an Environment revision for that framework and adds it to `AGENT_CERTIFIED_ENVIRONMENTS` (on the Domino test deployment, domino-agent-service #155). Then run the script again |
-| The App didn't list its certified Environments | The App is older than the list (`GET api/platform/certified-environments`): publish the current one, or give `--environment` |
-| `Environment ... isn't certified for <framework>` (with `--environment`) | Run it again without `--environment`: the script then takes the certified one |
+| No Environment that the App lists for you has passed the stack check for the framework (it prints the pip line) | Run it again with `--environment` and the ID of an Environment that has the stack (build one with the pip line). The first Job of an agent on it runs the stack check, and the script can then choose it by itself |
+| With `--view-as`: the App's answer has no Environment | Domino listed the Environments as the App. Run it again with `--environment` |
+| The App didn't list the Environments | The App is older than the list (`GET api/platform/framework-environments`): publish the current one, or give `--environment` |
 | Two agents with its name | Delete all but one on the App, then run the script again |
 | An agent with its name that you can't change | Ask its owner to add you as an editor, or to delete it |
 | Any other refusal | The script prints the App's reason (`{"detail": ...}`) |
@@ -503,8 +515,8 @@ The script follows the platform App (domino-agent-service `origin/main`):
 - **The tool server first.** The App refuses the agent until `aml` is on its tool server list. So the operator adds `aml` on the Tool
   servers page before the script runs.
 - **The Environment and its revision.** The definition names no Environment: the script sets the variant's Environment ID, from the
-  App's certified list (or `--environment`). The App picks the revision from its certified list (`AGENT_CERTIFIED_ENVIRONMENTS`), so
-  a revision in the body would do nothing.
+  stack checks that the App remembers (or `--environment`). A session runs on the Environment revision of its first Job
+  (domino-agent-service ADR 0070 decision 11), so a revision in the body would do nothing.
 - **An update keeps old keys.** `PUT api/agents/<id>` replaces each key that the body has, and keeps the others. The script sends the
   whole file, so every key in it is replaced. A key that you remove from the file stays on the App.
 - **Names aren't unique.** The App allows two agents with one name. The script stops when it finds two.
@@ -522,12 +534,16 @@ python tests/check_registration.py
 A stdlib script, one line per case, with a non-zero exit code on any failure. It checks every field of the definition and every AML
 rule in its system prompt, each entry point's one line (and that the repo has no other agent code but the Vulnerability scan's graph
 and its check), the print mode for each `--framework` (with a placeholder Environment, and no call), and the script's calls to a small
-fake App on 127.0.0.1: create and update with your token only (extended identity) and with `--view-as`, each variant with the
-Environment that the App lists last for its framework, `--environment` (no list asked), no certified Environment, an App without the
-list, an update found by the variant's name, a 401 in each way, the App that sees another person, the view-as switch off (both
-answers), the header dropped, a redirect, a refused request (with the hint for an Environment that isn't certified), two agents with
-one name, an agent you can't change, and your name from Domino. It runs the script with `python -S`, so a package outside the stdlib
-fails it. Nothing calls a Domino host. The real calls are proven in the live check.
+fake App on 127.0.0.1: create and update with your token only (extended identity) and with `--view-as`, each variant on the newest
+Environment whose last stack check passed for its framework, each variant with `--environment` (no list asked), no Environment that
+passed (one refused, with its reason; none checked yet; none listed: each time the pip line), `--view-as` with no Environment in the
+App's answer (and why), Domino that couldn't list them, no stack for the framework, an App without the list, an update found by the
+variant's name, a 401 in each way, the App that sees another person, the view-as switch off (both answers), the header dropped, a
+redirect, a refused request (with the hint for the tool server), two agents with one name, an agent you can't change, your name from
+Domino, and no text of the script that says certified. It also checks this README's sections on the agent: the pip lines and the
+stack check, and nothing of the list that the stack check replaced (no revision numbers, no lock file, no old route). It runs the
+script with `python -S`, so a package outside the stdlib fails it. Nothing calls a Domino host. The real calls are proven in the live
+check.
 
 ## The harness agent
 
@@ -985,7 +1001,7 @@ images install domino-agui 0.2.0 from PyPI (https://pypi.org/project/domino-agui
 | Platform App | `agent-framework-smoke`, domino-agent-service `feat/182-domino-agui-pypi` at `adf271f`, published with `smoke.py deploy`: extended identity on, the view-as switch off |
 | Case-management App | `aml-case-management`, reset (`POST /reset`) before each variant |
 | Agents | AML `main` at `50f1fe0`, registered again with `agent/register.py` (one run for each `--framework`), model alias `sonnet`: LangGraph, CrewAI and Anthropic SDK |
-| Environments | revision #7 of each (domino-agui 0.2.0 from PyPI), certified in Domino Jobs #271 to #274 |
+| Environments | revision #7 of each (domino-agui 0.2.0 from PyPI); the certification suite passed on them in Domino Jobs #271 to #274 |
 | Analyst | The agents' owner, who started each task |
 | Reviewer | A second real person, an editor (no view-as) |
 
