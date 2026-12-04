@@ -20,9 +20,9 @@ it to only read, and the agent decides each finding and makes each write.
 | `skills/architecture-and-access/SKILL.md` | A store skill: the checklist of the check Architecture and access. It reads the routes with the shell, in place of the own tool `route_table` of `governance/check-architecture-and-access/`, and gives their review to the built-in subagent, with the brief of the custom subagent `route-reviewer` |
 | `skills/vulnerability-scan/SKILL.md` | A store skill: the checklist of the check Vulnerability scan, from the steps of `governance/check-vulnerability-scan/`. It runs the scan in a Domino Job, pushes its doc to the task branch and attaches it as a Report. Its schedule part scans again for the bundles in Approval |
 | `instructions.md` | The agent's system prompt: the three skills in order, then one result in three parts |
-| `agent.json` | The reference settings: the agent as the wizard's Save sends it (`POST /api/agents`), with placeholders, and with no value of a deployment (an ID, the hardware tier). Each key has its row in the steps below. |
-| `subscription.json` | The event subscription: the body of `POST /api/agents/{id}/triggers`, as the Triggers tab's form sends it, with the second project's ID as a placeholder |
-| `schedule.json` | The weekly re-scan: the body of `POST /api/agents/{id}/triggers` for the schedule |
+| `agent.json` | The reference settings: the agent as the wizard's Save sends it (`POST /api/v1/agents`), with placeholders, and with no value of a deployment (an ID, the hardware tier). Each key has its row in the steps below. |
+| `subscription.json` | The event subscription: the body of `POST /api/v1/agents/{id}/triggers`, as the Triggers tab's form sends it, with the second project's ID as a placeholder |
+| `schedule.json` | The weekly re-scan: the body of `POST /api/v1/agents/{id}/triggers` for the schedule |
 | `compare.py` | Fills the placeholders, and compares what the App stores with `agent.json`, `subscription.json` and `schedule.json`. Stdlib only |
 | `README.md` | This page |
 
@@ -73,7 +73,7 @@ The repo is public, so the reference files have no user name and no Domino ID. `
 | `__SERVICE_ACCOUNT__` | The service account that the agent acts as: the one of the three checks (`agent.json`) |
 | `__ANALYST__` | The analyst who moves the bundle's stage (`agent.json`, "People") |
 | `__APPROVER__` | The approver (`agent.json`, "Editors") |
-| `__PD_SKILL_ID__`, `__PD_SKILL_VERSION__` | The ID and version of the store skill `purpose-and-data`, from `GET /api/skills` (`agent.json`) |
+| `__PD_SKILL_ID__`, `__PD_SKILL_VERSION__` | The ID and version of the store skill `purpose-and-data`, from `GET /api/v1/skills` (`agent.json`) |
 | `__AA_SKILL_ID__`, `__AA_SKILL_VERSION__` | The same for the store skill `architecture-and-access` (`agent.json`) |
 | `__VS_SKILL_ID__`, `__VS_SKILL_VERSION__` | The same for the store skill `vulnerability-scan` (`agent.json`) |
 | `__WIZARD_PROJECT_ID__` | The ID of the second project, `aml-validation-wizard` (`subscription.json`) |
@@ -247,7 +247,7 @@ bundle page: they are the full result, with the three Reports.
 
 ## The compare (the live script)
 
-After the person saves the agent, the live script reads it back with `GET /api/agents/{id}` as the owner, saves the answer, and
+After the person saves the agent, the live script reads it back with `GET /api/v1/agents/{id}?view=full` as the owner, saves the answer, and
 compares it with `compare.py diff agent.json`:
 
 ```bash
@@ -262,7 +262,7 @@ It prints each setting that differs (`<key>: wants <value>, has <value>`) and ex
 Each key of `agent.json` must be in the answer, with the same value. A key that only the answer has is not compared: the IDs, the
 owner, the hardware tier, the times. Text is the same when it is the same with no space at its ends.
 
-The triggers in the same way, with the answer of `GET /api/agents/{id}/triggers` (it compares the trigger with the same type and
+The triggers in the same way, with the answer of `GET /api/v1/agents/{id}/triggers` (it compares the trigger with the same type and
 name): `python3 compare.py diff subscription.json triggers.json --set __WIZARD_PROJECT_ID__=<ID>`, and
 `python3 compare.py diff schedule.json triggers.json`.
 

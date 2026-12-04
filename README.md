@@ -782,7 +782,7 @@ location are text. The rules for each value are in `governance/rules.md`.
 ### The scripted check
 
 The approver clicks Run on the Validation stage. Domino runs `governance/validation_status.py <bundle_id> <service_url>` as a Job, as
-the approver, with their token. The check reads the agent service App's task search (`GET /api/tasks` with `q` = the bundle ID and
+the approver, with their token. The check reads the agent service App's task search (`GET /api/v1/tasks` with `q` = the bundle ID and
 the event trigger). It prints a table with one row for each check: its verdict, its highest severity, and its task's key and
 status. Below each row are the task's title, the doc location and the task's link. A check with no task says `not started`. A
 task that still runs shows its status. Then one count line counts the verdicts. It writes the same lines to

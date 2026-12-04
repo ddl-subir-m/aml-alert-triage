@@ -166,7 +166,7 @@ bare = sorted(set(re.findall(r"(?<![a-z_`])(?:get_bundle|get_policy|run_job|git_
 check("they call no tool by its plain name (a framework agent's name): a harness agent has only the domino_ names", not bare, bare)
 
 # ---------------------------------------------------------------------------------------------------- the reference settings
-# agent.json: the agent as the wizard's Save sends it (POST /api/agents: the draft of the service's static/js/pages/wizard.js), with
+# agent.json: the agent as the wizard's Save sends it (POST /api/v1/agents: the draft of the service's static/js/pages/wizard.js), with
 # placeholders for the names and IDs of a deployment. Its values are #388 decision 8's. compare.py fills it and compares it.
 MODEL = "google/gemini-3.8-flash"   # not sonnet: Anthropic's cyber safeguards refuse this work (domino-agent-service#270)
 LIMITS = {"maxRuntimeMin": 45, "maxTurns": 120, "idleWaitMin": 0}   # check 2's (#260's folder validator: 45 minutes, 120 turns, no wait)
@@ -252,7 +252,7 @@ check("...and refuses, naming it, when a placeholder has no value", code != 0 an
 
 
 def stored(b):
-    """`b` as GET /api/agents/{id} answers for it: the service's app.py _agent_summary adds its own keys, and a stored agent has the
+    """`b` as GET /api/v1/agents/{id}?view=full answers for it: the service's app.py _agent_summary adds its own keys, and a stored agent has the
     values of the deployment (the IDs, the hardware tier, the owner, the credential's record)."""
     s = json.loads(json.dumps(b))
     s.update(id="agt_x", owner={"userName": "someone"}, createdAt="2026-11-19T00:00:00Z", enabled=True, harness={"id": "domino-agent"},
@@ -292,7 +292,7 @@ if body:
           code == 1 and "guardrails.tools.push: missing" in out and "skills: wants 1 item, has 0" in out, (code, out[:400]))
 
 # ------------------------------------------------------------------------------------------------- the event subscription's file
-# The body of `POST /api/agents/{id}/triggers` (the service's agent_write.create_trigger), as the Triggers tab's "New event
+# The body of `POST /api/v1/agents/{id}/triggers` (the service's agent_write.create_trigger), as the Triggers tab's "New event
 # subscription" sends it (static/js/pages/agent_detail.js TriggerModal). Its one placeholder is the demo project's ID: the live script
 # fills it (no Domino ID in the public repo).
 PROJECT_ID = "__DEMO_PROJECT_ID__"
@@ -331,7 +331,7 @@ except ValueError:
 check("compare.py fill subscription.json puts the demo project's ID in its one placeholder",
       code == 0 and ((sbody.get("event") or {}).get("filter") or [{}, {}])[1:] == [{"field": "project.id", "op": "equals",
                                                                                     "value": "proj-one"}], (code, out[:300]))
-if sbody:   # GET /api/agents/{id}/triggers: the direct trigger and the subscription, as the service stores them
+if sbody:   # GET /api/v1/agents/{id}/triggers: the direct trigger and the subscription, as the service stores them
     listed = [{"id": "trg_dir_agt_x", "type": "direct", "name": "Direct runs", "enabled": True},
               {**sbody, "id": "trg_1", "agentId": "agt_x", "createdBy": "someone", "fireCount": 0, "lastFiredAt": None, "description": None}]
     code, out = diff("subscription.json", listed)
@@ -453,9 +453,9 @@ tab_rows = steps_case("steps on the Triggers tab", section("The subscription, on
 
 # One paragraph, list item or table row of the folder's README.md says it (the README wraps its lines)
 rrule = shared.rules("the README says", readme, shared.blocks)
-rrule("the store skill must exist first: the live script adds it with the skills API", "store skill", "first", "post /api/skills")
+rrule("the store skill must exist first: the live script adds it with the skills API", "store skill", "first", "post /api/v1/skills")
 rrule("...a second add with the same name is refused: find it by its name, and change its text", "already exists",
-      "get /api/skills", "put /api/skills/{id}")
+      "get /api/v1/skills", "put /api/v1/skills/{id}")
 rrule("...or by hand, on the Skills library page", "skills library", '"new skill"', '"save new version"')
 rrule("the token: the checkbox Create one for me, which uses your own permission", '"create one for me"', "your own permission")
 rrule("...or, as the fallback, a pasted token of the service account", "fallback", '"paste access token"')
@@ -473,8 +473,8 @@ rrule("...and pushes for real, else the push is a dry run and the doc isn't atta
 rrule("the demo project's default branch has the shared parts", "default branch", "governance/rules.md",
       "governance/validation-doc.md", "governance/readme.md")
 rrule("the rules that the three checks share are in the rules file", "[governance/rules.md](../rules.md)")
-rrule("the live script compares the agent with compare.py diff", "compare.py diff agent.json", "get /api/agents/{id}")
-rrule("...and the subscription too", "compare.py diff subscription.json", "get /api/agents/{id}/triggers")
+rrule("the live script compares the agent with compare.py diff", "compare.py diff agent.json", "get /api/v1/agents/{id}")
+rrule("...and the subscription too", "compare.py diff subscription.json", "get /api/v1/agents/{id}/triggers")
 rrule("...and checks the stored token's status, which no reference file holds", "identitycredential.status", "active")
 rrule("how to run this check", "python tests/check_purpose_and_data.py")
 hub = text(ROOT / "governance" / "README.md")
@@ -539,33 +539,33 @@ try:
     # The store skill, as the live script adds it: the skills API, with SKILL.md as its text and its description from its top
     skill_body = {"name": "purpose-and-data", "description": re.search(r"^description: (.+)$", top.group(1), re.M).group(1),
                   "content": skill, "scope": "personal"}
-    r = seam.api("POST", "/api/skills", OWNER, json=skill_body)
+    r = seam.api("POST", "/api/v1/skills", OWNER, json=skill_body)
     store = r.json() if r.status_code == 200 else {}
-    check("the store skill is added through the skills API (POST /api/skills), with SKILL.md as its text",
+    check("the store skill is added through the skills API (POST /api/v1/skills), with SKILL.md as its text",
           r.status_code == 200 and store.get("name") == "purpose-and-data" and store.get("content") == skill
           and str(store.get("id")).startswith("skl_") and store.get("version"), (r.status_code, r.text[:300]))
-    r = seam.api("POST", "/api/skills", OWNER, json=skill_body)
+    r = seam.api("POST", "/api/v1/skills", OWNER, json=skill_body)
     check("a second add with the same name is refused, so the live script finds the skill by its name first",
           r.status_code == 400 and "A skill named 'purpose-and-data' already exists" in r.text, (r.status_code, r.text[:300]))
-    listed = seam.api("GET", "/api/skills", OWNER).json()
-    check("GET /api/skills lists it once, by its name, as the wizard's step 3 lists the skills",
+    listed = (seam.api("GET", "/api/v1/skills", OWNER).json().get("skills") or [])
+    check("GET /api/v1/skills lists it once, by its name, as the wizard's step 3 lists the skills",
           [s.get("id") for s in listed if s.get("name") == "purpose-and-data"] == [store.get("id")], [s.get("name") for s in listed])
 
     # The agent, as the wizard's Save sends it: the reference settings filled by compare.py, and the token on its own
     values = {"__SERVICE_ACCOUNT__": ACCOUNT, "__ANALYST__": PEOPLE_ANALYST, "__APPROVER__": PEOPLE_APPROVER,
               "__SKILL_ID__": store.get("id", ""), "__SKILL_VERSION__": store.get("version", "")}
     body = compare.fill(compare.load("agent.json"), values)
-    r = seam.api("POST", "/api/agents", OWNER, json=body)
+    r = seam.api("POST", "/api/v1/agents", OWNER, json=body)
     check("the agents API refuses the settings with no token: an agent that acts as a service account needs its token",
           r.status_code == 400 and ACCOUNT in r.text and "token" in r.text, (r.status_code, r.text[:300]))
-    r = seam.api("POST", "/api/agents", OWNER, json={**body, "identityCredentialToken": token})
+    r = seam.api("POST", "/api/v1/agents", OWNER, json={**body, "identityCredentialToken": token})
     a = r.json() if r.status_code == 200 else {}
     aid = a.get("id")
-    check("the agents API (POST /api/agents) takes the reference settings, with the store skill from the skills API and the service "
+    check("the agents API (POST /api/v1/agents) takes the reference settings, with the store skill from the skills API and the service "
           "account's token", r.status_code == 200 and a.get("lane") == "harness" and a.get("name") == NAME, (r.status_code, r.text[:400]))
-    got = seam.api("GET", f"/api/agents/{aid}", OWNER).json() if aid else {}
+    got = seam.api("GET", f"/api/v1/agents/{aid}", OWNER, params={"view": "full"}).json() if aid else {}
     found = compare.differences(body, got)
-    check("the agent as the App stores it (GET /api/agents/{id}) has each setting of the reference: compare finds no difference",
+    check("the agent as the App stores it (GET /api/v1/agents/{id}?view=full) has each setting of the reference: compare finds no difference",
           got and not found, found)
     (work / "agent-read-back.json").write_text(json.dumps(got))
     code, out = helper("diff", "agent.json", str(work / "agent-read-back.json"),
@@ -576,18 +576,18 @@ try:
           (got.get("identityCredential") or {}).get("status") == "active"
           and (got.get("identityCredential") or {}).get("account") == ACCOUNT, got.get("identityCredential"))
     check("the store skill says that the agent uses it (the skills library's Used by)",
-          [u.get("id") for s in seam.api("GET", "/api/skills", OWNER).json() if s.get("name") == "purpose-and-data"
+          [u.get("id") for s in (seam.api("GET", "/api/v1/skills", OWNER).json().get("skills") or []) if s.get("name") == "purpose-and-data"
            for u in s.get("usedBy") or []] == [aid])
 
     # The subscription, from subscription.json with the demo project's ID: here the seam's Git-based project
     sbody = compare.fill(compare.load("subscription.json"), {"__DEMO_PROJECT_ID__": seam.PROJECT["id"]})
-    r = seam.api("POST", f"/api/agents/{aid}/triggers", OWNER, json=sbody)
+    r = seam.api("POST", f"/api/v1/agents/{aid}/triggers", OWNER, json=sbody)
     trigger = r.json() if r.status_code == 200 else {}
-    check("the owner makes the subscription from subscription.json (POST /api/agents/{id}/triggers)",
+    check("the owner makes the subscription from subscription.json (POST /api/v1/agents/{id}/triggers)",
           r.status_code == 200 and trigger.get("type") == "event" and trigger.get("enabled") is True, (r.status_code, r.text[:300]))
-    triggers = seam.api("GET", f"/api/agents/{aid}/triggers", OWNER).json()
+    triggers = (seam.api("GET", f"/api/v1/agents/{aid}/triggers", OWNER).json().get("triggers") or [])
     found = compare.differences(sbody, compare.pick(sbody, triggers) or {})
-    check("the subscription as the App stores it (GET /api/agents/{id}/triggers) has each setting of subscription.json", not found, found)
+    check("the subscription as the App stores it (GET /api/v1/agents/{id}/triggers) has each setting of subscription.json", not found, found)
 
     # A stage move reaches it as the audit poller publishes it (tests/three_checks.py: stage_move and fire), with the event bundle's GET
     BUNDLE = shared.BUNDLE
@@ -603,18 +603,17 @@ try:
     check("a stage move to Validation in the demo project starts one task, which acts as the service account, not as the analyst",
           isinstance(fired, list) and len(fired) == 1 and fired[0].get("taskId") and fired[0].get("actingAs") == ACCOUNT, fired)
     task_id = fired[0].get("taskId") if isinstance(fired, list) and fired else None
-    task = seam.api("GET", f"/api/tasks/{task_id}", OWNER).json() if task_id else {}
+    task = seam.api("GET", f"/api/v1/tasks/{task_id}", OWNER, params={"view": "full"}).json() if task_id else {}
     check("the task's title is the check's name and the bundle ID, from the title template",
           task.get("title") == f"{NAME}: bundle {BUNDLE['id']}", task.get("title"))
     check("its instruction names the bundle ID and its own evidence item, from the instruction template",
           BUNDLE["id"] in (task.get("instruction") or "") and f'"{EVIDENCE}"' in (task.get("instruction") or "")
           and "{{" not in (task.get("instruction") or ""), task.get("instruction"))
-    r = seam.api("GET", f"/api/tasks/{task_id}", PEOPLE_APPROVER)
+    r = seam.api("GET", f"/api/v1/tasks/{task_id}", PEOPLE_APPROVER, params={"view": "full"})
     check("the approver (an editor) can read the task, as Validation status does", r.status_code == 200, r.status_code)
-    found = seam.api("GET", "/api/tasks", PEOPLE_APPROVER, params={"q": BUNDLE["id"]}).json()
-    found = found.get("tasks", found) if isinstance(found, dict) else found
+    found = (seam.api("GET", "/api/v1/tasks", PEOPLE_APPROVER, params={"q": BUNDLE["id"]}).json().get("tasks") or [])
     check("...and the App's task search with the bundle ID finds it, with the check's name as its agent's name",
-          [(x.get("id"), x.get("agentName")) for x in found or []] == [(task_id, NAME)], found)
+          [(x.get("taskId"), x.get("agentName")) for x in found or []] == [(task_id, NAME)], found)
     job = shared.new_job(seam, n)
     check("its Domino Job starts at once, in the bundle's project, as the service account (its stored token)",
           job.get("credential") == ("bearer", token) and (job.get("body") or {}).get("projectId") == seam.PROJECT["id"],
@@ -679,14 +678,14 @@ try:
 
     # A store skill always gives its newest text: an edit in the store reaches the next task, whatever version the agent names
     newer = skill.rstrip("\n") + "\n\nA rule added in the store.\n"
-    r = seam.api("PUT", f"/api/skills/{store.get('id')}", OWNER, json={"content": newer, "note": "A new rule"})
+    r = seam.api("PUT", f"/api/v1/skills/{store.get('id')}", OWNER, json={"content": newer, "note": "A new rule"})
     n = len(seam.JOBS)
     fired = fire(stage_move(), PEOPLE_ANALYST)
     job = shared.new_job(seam, n)
     spec = shared.spec_of(seam, job) if r.status_code == 200 and job else {}
-    check("a new stage move starts the check again, and its Job gets the store skill's newest text (PUT /api/skills/{id}), though "
+    check("a new stage move starts the check again, and its Job gets the store skill's newest text (PUT /api/v1/skills/{id}), though "
           "the agent still names the version that it was made with", [s.get("content") for s in spec.get("skills") or []] == [newer]
-          and seam.api("GET", f"/api/agents/{aid}", OWNER).json().get("skills") == body["skills"],
+          and seam.api("GET", f"/api/v1/agents/{aid}", OWNER, params={"view": "full"}).json().get("skills") == body["skills"],
           (r.status_code, fired, [s.get("version") for s in spec.get("skills") or []]))
 
     fired = [fire(stage_move("Approval"), PEOPLE_ANALYST), fire(stage_move(project=("p-other", "another-project")), PEOPLE_ANALYST)]

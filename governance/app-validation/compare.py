@@ -6,7 +6,7 @@ The reference files hold placeholders for the values of a deployment, because th
   __SERVICE_ACCOUNT__    the service account that the agent acts as (agent.json)
   __ANALYST__            the analyst who moves the bundle's stage: "People" (agent.json)
   __APPROVER__           the approver: "Editors" (agent.json)
-  __PD_SKILL_ID__        the ID of the store skill purpose-and-data, from GET /api/skills (agent.json)
+  __PD_SKILL_ID__        the ID of the store skill purpose-and-data, from GET /api/v1/skills (agent.json)
   __PD_SKILL_VERSION__   its version, from the same skill (agent.json)
   __AA_SKILL_ID__        the ID of the store skill architecture-and-access (agent.json)
   __AA_SKILL_VERSION__   its version (agent.json)
@@ -15,11 +15,11 @@ The reference files hold placeholders for the values of a deployment, because th
   __WIZARD_PROJECT_ID__  the ID of the second project, aml-validation-wizard (subscription.json)
   __INSTRUCTIONS__       the text of instructions.md, next to this file: filled with no --set
 
-  python3 compare.py fill agent.json --set __SERVICE_ACCOUNT__=<name> --set ...    # the body of POST /api/agents
-  python3 compare.py fill subscription.json --set __WIZARD_PROJECT_ID__=<ID>        # the body of POST /api/agents/{id}/triggers
+  python3 compare.py fill agent.json --set __SERVICE_ACCOUNT__=<name> --set ...    # the body of POST /api/v1/agents
+  python3 compare.py fill subscription.json --set __WIZARD_PROJECT_ID__=<ID>        # the body of POST /api/v1/agents/{id}/triggers
   python3 compare.py fill schedule.json                                             # the same, for the schedule
-  python3 compare.py diff agent.json <file> --set ...                # <file>: the answer of GET /api/agents/{id}
-  python3 compare.py diff subscription.json <file> --set ...         # <file>: the answer of GET /api/agents/{id}/triggers
+  python3 compare.py diff agent.json <file> --set ...                # <file>: the answer of GET /api/v1/agents/{id}?view=full
+  python3 compare.py diff subscription.json <file> --set ...         # <file>: the answer of GET /api/v1/agents/{id}/triggers
   python3 compare.py diff schedule.json <file>                       # the same answer: it compares the schedule
 
 `fill` prints the filled file as JSON. It exits 2 when a placeholder of the file has no value. `diff` prints each setting that
@@ -117,8 +117,10 @@ def differences(want, got, path=""):
 
 
 def pick(want, got):
-    """A read-back that is a list of triggers (GET /api/agents/{id}/triggers): its item with the type and the name of `want`, or
-    None. Any other read-back as it is."""
+    """A read-back that is a list of triggers (the answer of GET /api/v1/agents/{id}/triggers, {"triggers": [...]}, or its list
+    alone): its item with the type and the name of `want`, or None. Any other read-back as it is."""
+    if isinstance(got, dict) and isinstance(got.get("triggers"), list):
+        got = got["triggers"]
     if isinstance(want, dict) and isinstance(got, list):
         return next((t for t in got if isinstance(t, dict) and t.get("type") == want.get("type")
                      and t.get("name") == want.get("name")), None)
