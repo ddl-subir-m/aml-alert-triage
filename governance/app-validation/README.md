@@ -150,7 +150,6 @@ on step 5: "Project sandbox" sets Project datasets to Read only and turns Git pu
 | "Task completion" | "A person closes the task" | `completion` |
 | "Error recovery" | "Fail and report": nobody unblocks a task of a trigger | `onError` |
 | "Check-ins" | "Only when needed" | `guardrails.checkInOften` |
-| "New tasks start as" | "Background job" (the default) | not compared: it is only for a task that a person starts in the App |
 | "Notifications" | none | `directTrigger.writeBack` |
 
 ### 4. Identity & sharing
