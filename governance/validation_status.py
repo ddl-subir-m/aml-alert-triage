@@ -3,7 +3,7 @@ specs #260 and #388). An approver clicks Run on the bundle's Validation stage, a
 
   governance/validation_status.py <bundle ID> <the agent service App's own URL>
 
-It finds the checks' tasks with the App's task search (GET /api/tasks, q = the bundle ID, event trigger), as the person who clicked
+It finds the checks' tasks with the App's task search (GET /api/v1/tasks, q = the bundle ID, event trigger), as the person who clicked
 (the Job's token). It prints a table with one row for each check: its verdict, its highest severity, and its task's key and status.
 Below each row are the task's title, the doc location and the task's link. Then one count line counts the verdicts, for example
 "2 of 3 say do not approve". There is no merged verdict: the checks advise, and the approver decides.
@@ -81,8 +81,9 @@ class NoRedirect(urllib.request.HTTPRedirectHandler):
 
 
 def get_tasks(app, query, tok):
-    """GET <app>/api/tasks?<query> with the Job's token: the App's task search (app.py, list_tasks). Returns its list of tasks."""
-    req = urllib.request.Request(f"{app}/api/tasks?{urllib.parse.urlencode(query)}",
+    """GET <app>/api/v1/tasks?<query> with the Job's token: the task search of the agent service's public API. Its answer is
+    {"tasks": [...], "total"}: a row is a task's summary (taskId, taskKey, agentName, status, summary, ...). Returns the rows."""
+    req = urllib.request.Request(f"{app}/api/v1/tasks?{urllib.parse.urlencode(query)}",
                                  headers={"Authorization": "Bearer " + tok, "Accept": "application/json"})
     try:
         with urllib.request.build_opener(NoRedirect).open(req, timeout=30) as r:
@@ -99,9 +100,10 @@ def get_tasks(app, query, tok):
     except (urllib.error.URLError, OSError) as e:
         raise AppError(f"no answer from the App ({getattr(e, 'reason', e)})")
     try:
-        tasks = json.loads(body)
+        answer = json.loads(body)
     except ValueError:
-        tasks = None
+        answer = None
+    tasks = answer.get("tasks") if isinstance(answer, dict) else None
     if not isinstance(tasks, list):
         raise AppError(f"HTTP {status}, but the answer is not a task list: {body[:120].decode('utf-8', 'replace').strip()}")
     return tasks
@@ -140,10 +142,10 @@ def row(app, name, tasks, fields, where):
     below = [("title", t.get("title") or "")]
     if status in ENDED:
         below.append(("result", (t.get("summary") or "").strip().split("\n")[0][:200] or "none"))
-    below += [("doc location", doc), ("task link", f"{app}/#/tasks/{t.get('id')}")]
+    below += [("doc location", doc), ("task link", f"{app}/#/tasks/{t.get('taskId')}")]
     if len(tasks) > 1:
-        below.append(("earlier tasks", ", ".join(f"{e.get('key')} ({e.get('status')})" for e in tasks[1:])))
-    return Row([name, verdict, severity, f"{t.get('key')}, {shown}"], below, kind)
+        below.append(("earlier tasks", ", ".join(f"{e.get('taskKey')} ({e.get('status')})" for e in tasks[1:])))
+    return Row([name, verdict, severity, f"{t.get('taskKey')}, {shown}"], below, kind)
 
 
 def count(kinds, verdicts):

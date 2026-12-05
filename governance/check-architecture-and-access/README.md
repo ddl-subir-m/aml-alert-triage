@@ -167,7 +167,7 @@ An older command (before 0.4.0) sends no trigger file: the agent gets no subscri
 - The file name is its identity. A changed file keeps the subscription's ID, its on or off state and its history. In the App, a person
   can turn it off or on and send a test event, but can't change or delete it: change the file, commit, and deploy.
 - A subscription of this agent made with the API before (the first form of spec #388): delete it after the deploy
-  (`DELETE /api/triggers/{id}`, as an editor), else each stage move starts two tasks.
+  (`DELETE /api/v1/agents/{agent ID}/triggers/{id}`, as an editor), else each stage move starts two tasks.
 
 ## Before it can run
 

@@ -9,7 +9,7 @@ The policy: the YAML parses, and it has the three stages (Intake, Validation, Ap
 four fields of checks.json and their options, and the scripted check, with the placeholders that the live script fills.
 
 The scripted check: it runs as Domino runs it (with python -S, so only the stdlib), against a fake agent service App on 127.0.0.1
-(the task search GET /api/tasks, in the shape of app.py's list_tasks answer) and a fake Domino API proxy (the Job's token). From the
+(the task search GET /api/v1/tasks, in the shape of the public API's answer) and a fake Domino API proxy (the Job's token). From the
 fake answer it prints one row for each check and one count line of the verdicts, with no merged verdict; a check with no task says
 not started, and a running task shows its status. It reads the checks from the checks.json next to it. It reads and never prints the
 token; it writes its output file; it sends only GET requests; and it prints each App error with its status.
@@ -242,27 +242,19 @@ PROXY = {"token": TOKEN, "calls": 0}
 
 def task(key, agent, status, summary=None, *, bundle=BUNDLE, created="2026-11-19T10:00:00Z", trigger="event", project=PROJECT,
          waiting=None):
-    """A task as the agent service App's GET /api/tasks answers it: the task row (agent_service/service.py, create_task, with the
-    event trigger of a fired subscription) plus what app.py's _task_out adds (agentName, agentColor, sessionCount, openBlockers,
-    tokens, costUsd, segmentKinds). The title names the bundle, as each check's title template does (decision 13). The IDs are
-    made up, in no real ID's shape."""
+    """A row of the agent service App's task search (GET /api/v1/tasks): a task's summary, with the fields of `TaskSummary` in the
+    service's proto/domino/task/v1/task.proto (a task of a fired subscription has an event trigger). The title names the bundle, as
+    each check's title template does (decision 13). The IDs are made up, in no real ID's shape."""
     n = key.split("-")[1]
-    payload = {"source": "domino-audit-trail", "triggeredBy": "olivia", "occurredAt": 0, "auditTraceId": "trace-1",
-               "bundle": {"id": bundle, "name": "aml-case-management 1"}, "fromStage": "Intake", "toStage": "Validation",
-               "policy": {"id": "policy-1", "name": "App deployment policy"}, "project": {"id": "project-1", "name": project}}
     return {
-        "id": f"task_{n:0>10}", "key": key, "agentId": "fake-agent-" + agent.lower().replace(" ", "-"),
-        "title": f"{agent}: bundle {bundle}", "instruction": f"Check the App of bundle {bundle}.", "status": status,
-        "waitingReason": waiting,
-        "trigger": ({"type": "event", "triggerId": "trigger-1", "name": "On Validation", "eventType": "governance.bundle.stage_changed",
-                     "publishedBy": "audit-poller"} if trigger == "event"
-                    else {"type": trigger, "via": "app", "triggerId": "trigger-2", "name": "From the app", "source": None}),
-        "triggeredBy": {"userName": "olivia"}, "actingAs": {"mode": "service_account", "userName": "validator-sa", "kind": "service_account"},
-        "project": {"id": "project-1", "name": project}, "resources": [], "inputs": {}, "context": payload,
-        "createdAt": created, "updatedAt": created, "completedAt": None, "summary": summary, "sessionIds": ["session-1"],
-        "deliverTo": [], "deliveries": [], "live": None, "intake": None, "accessCaps": None, "resolution": None,
-        "agentName": agent, "agentColor": "#543FDE", "sessionCount": 1, "openBlockers": 0, "tokens": 1200, "costUsd": 0.02,
-        "segmentKinds": ["job"],
+        "taskId": f"task_{n:0>10}", "taskKey": key, "title": f"{agent}: bundle {bundle}",
+        "agentId": "fake-agent-" + agent.lower().replace(" ", "-"), "agentName": agent, "status": status, "summary": summary,
+        "actingAs": {"mode": "service_account", "userName": "validator-sa", "kind": "service_account"}, "triggeredBy": "olivia",
+        "createdAt": created, "updatedAt": created, "completedAt": None,
+        "url": f"#/tasks/task_{n:0>10}", "statusUrl": f"api/v1/tasks/task_{n:0>10}", "project": project,
+        "trigger": ({"type": "event", "name": "On Validation"} if trigger == "event"
+                    else {"type": trigger, "via": "app", "name": "From the app"}),
+        "sessionCount": 1, "waitingReason": waiting,
     }
 
 
@@ -283,8 +275,8 @@ DONE_VS = result("approve", "none", DOC_VS)
 
 class Fake(BaseHTTPRequestHandler):
     """The Domino API proxy of a Job (GET /access-token: the Job's token, as plain text) and the agent
-    service App's task search (GET /api/tasks): app.py's list_tasks, with its filters (agent_id, status, triggered_by, project,
-    trigger_type, q in the title or key, case aside), newest first. Who may read a task is the App's rule (service.can_read_task):
+    service App's task search (GET /api/v1/tasks): the public API's list, with its filters (agent_id, status, triggered_by, project,
+    trigger_type, q in the title or key, case aside), newest first, as {"tasks": [...], "total"}. Who may read a task is the App's rule (service.can_read_task):
     here the caller may read every task, and a task that the caller may not read is one that the answer doesn't hold."""
 
     def log_message(self, *a):
@@ -309,7 +301,7 @@ class Fake(BaseHTTPRequestHandler):
             return self.answer(200, PROXY["token"].encode(), "text/plain")
         APP["calls"].append({"method": self.command, "path": url.path, "query": urllib.parse.parse_qs(url.query),
                              "auth": self.headers.get("Authorization")})
-        if self.command != "GET" or url.path != "/api/tasks":
+        if self.command != "GET" or url.path != "/api/v1/tasks":
             return self.answer(405 if self.command != "GET" else 404, {"detail": "Not Found"})
         if APP["answer"]:
             return self.answer(*APP["answer"])
@@ -320,12 +312,12 @@ class Fake(BaseHTTPRequestHandler):
 
         def pred(t):
             return ((not q.get("agent_id") or t["agentId"] == q["agent_id"]) and (not statuses or t["status"] in statuses)
-                    and (not q.get("triggered_by") or t["triggeredBy"]["userName"] == q["triggered_by"])
-                    and (not q.get("project") or (t.get("project") or {}).get("name") == q["project"])
+                    and (not q.get("triggered_by") or t["triggeredBy"] == q["triggered_by"])
+                    and (not q.get("project") or t.get("project") == q["project"])
                     and (not q.get("trigger_type") or t["trigger"]["type"] == q["trigger_type"])
-                    and (not q.get("q") or q["q"].lower() in (t["title"] + " " + t["key"]).lower()))
+                    and (not q.get("q") or q["q"].lower() in (t["title"] + " " + t["taskKey"]).lower()))
         rows = [t for t in APP["tasks"] if pred(t)]
-        return self.answer(200, sorted(rows, key=lambda t: t["createdAt"], reverse=True))
+        return self.answer(200, {"tasks": sorted(rows, key=lambda t: t["createdAt"], reverse=True), "total": len(rows)})
 
     do_GET = do_POST = do_PUT = do_PATCH = do_DELETE = do_any
 
@@ -521,8 +513,8 @@ seen = []
 for tasks in ([], ALL, [task("AGT-14", PD, "running"), task("AGT-16", VS, "waiting")]):
     run(tasks=tasks)
     seen += APP["calls"]
-check("it sends only GET requests to the App, and only to its task search (GET /api/tasks)",
-      seen and all(c["method"] == "GET" and c["path"] == "/api/tasks" for c in seen), sorted({(c["method"], c["path"]) for c in seen}))
+check("it sends only GET requests to the App, and only to its task search (GET /api/v1/tasks)",
+      seen and all(c["method"] == "GET" and c["path"] == "/api/v1/tasks" for c in seen), sorted({(c["method"], c["path"]) for c in seen}))
 check("...one request for each click", len(seen) == 3, len(seen))
 check("...with q = the bundle ID and the event trigger (trigger_type=event)",
       all(c["query"] == {"q": [BUNDLE], "trigger_type": ["event"]} for c in seen), [c["query"] for c in seen])

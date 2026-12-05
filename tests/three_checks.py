@@ -127,7 +127,7 @@ def serve_bundle(bundle, project, policy=POLICY):
     """Make the seam's fake Domino also answer the event bundle's GET (GET /api/governance/v1/bundles/{id}: guardrails.Bundle of the
     service's reference_materials/domino-api-specs/api-governance.swagger.json): `bundle` ({"id", "name"}), in its Validation stage,
     a bundle of `project` ({"id", "name"}). -> a function that puts the fake's own GET back."""
-    from agent_service import domino   # the service's module, from AGENT_SERVICE_REPO
+    from agent_service.platform import domino   # the service's module, from AGENT_SERVICE_REPO
     real = domino.get
 
     def get(path, params=None, cache=True, token=None, credential=None):
@@ -143,7 +143,7 @@ def stage_move(seam, bundle, to="Validation", project=None, *, by):
     """The payload of one stage move of `bundle`, from Intake to `to`, in `project` ((ID, name); the seam's project by default), by
     the person `by`, as the audit poller publishes it: Domino's audit row (AuditEvent, as the service's tests/check_phase3.py
     audit_event() copies a real stage move), made into the payload by the poller's own audit_source.to_payload."""
-    from agent_service import audit_source   # the service's module, from AGENT_SERVICE_REPO
+    from agent_service.events import audit_source   # the service's module, from AGENT_SERVICE_REPO
     ent = lambda kind, id_, name_: {"entityType": kind, "id": id_, "name": name_, "tags": []}
     p = project or (seam.PROJECT["id"], seam.PROJECT["name"])
     row = {"timestamp": 1795000000000, "actor": {"id": f"u-{by}", "name": by},
@@ -156,9 +156,16 @@ def stage_move(seam, bundle, to="Validation", project=None, *, by):
 
 def fire(seam, trigger, payload, person):
     """Publish `payload` to the subscription `trigger` (the stored trigger) as `person`, through its test route, which runs the same
-    fan-out (service.emit_event) as the audit poller. -> the event's `fired` list (one entry for each agent that it reached), or
-    (the HTTP status, the text) when the route refused it."""
-    r = seam.api("POST", f"/api/triggers/{trigger.get('id')}/test", person, json={"payload": payload})
+    fan-out (fan_out.emit_event) as the audit poller. The route is for a person who may use the agent. For one who may not (a 403), the
+    event is published as the audit poller publishes a stage move by that person: the same fan-out, called in this process, from the
+    service's own event source, for this agent only. -> the event's `fired` list (one entry for each agent that it reached), or (the
+    HTTP status, the text) when the route refused it another way."""
+    r = seam.api("POST", f"/api/v1/agents/{trigger.get('agentId')}/triggers/{trigger.get('id')}/test", person, json={"payload": payload})
+    if r.status_code == 403:
+        import asyncio
+        from agent_service.events import audit_source, fan_out   # the service's modules, from AGENT_SERVICE_REPO
+        return asyncio.run(fan_out.emit_event((trigger.get("event") or {}).get("eventType"), {**payload, "triggeredBy": person},
+                                              audit_source.PUBLISHER, trusted=True, only_agent=trigger.get("agentId")))
     return r.json().get("fired") if r.status_code == 200 else (r.status_code, r.text[:300])
 
 

@@ -161,7 +161,7 @@ repo = seam.Repo(files, path="harness", remote=REMOTE)
 
 def registered():
     """The agent that the folder's `name` registered, as the analyst sees it, or None."""
-    agents = seam.api("GET", "/api/agents", ANALYST).json()
+    agents = seam.api("GET", "/api/v1/agents", ANALYST, params={"include": "all"}).json().get("agents") or []
     return next((a for a in agents if (a.get("registration") or {}).get("name") == "aml-alert-triage"), None)
 
 
@@ -200,7 +200,7 @@ framework_repo = seam.Repo(framework_files, path="langgraph", remote=REMOTE)
 ran = seam.command("deploy", "langgraph", cwd=framework_repo.root, person=ANALYST)
 check("deploy langgraph registers the LangGraph folder's framework agent in the same service", ran.code == 0
       and ran.out.startswith("Created AML alert triage (agt_"), ran)
-fw = next((x for x in seam.api("GET", "/api/agents", ANALYST).json()
+fw = next((x for x in seam.api("GET", "/api/v1/agents", ANALYST, params={"include": "all"}).json().get("agents") or []
            if (x.get("registration") or {}).get("name") == "aml-alert-triage-langgraph"), {})
 check("...a framework agent of LangGraph with no entry point (the ready-made agent)",
       fw.get("lane") == "framework" and (fw.get("framework") or {}).get("name") == "langgraph"

@@ -13,8 +13,8 @@ The live script reads the agent back and compares it with this copy. All the dat
 |---|---|
 | `SKILL.md` | The store skill `purpose-and-data`: the checklist, from the bundle to the filled evidence item. A wizard agent can't have an own skill, so its checklist is a skill of the App's skills store. |
 | `instructions.md` | The agent's system prompt: its rules. |
-| `agent.json` | The reference settings: the agent as the wizard's Save sends it (`POST /api/agents`), with placeholders, and with no value of a deployment (an ID, the hardware tier). Each key has its row in the steps below. |
-| `subscription.json` | The event subscription: the body of `POST /api/agents/{id}/triggers`, as the Triggers tab's form sends it, with the demo project's ID as a placeholder. |
+| `agent.json` | The reference settings: the agent as the wizard's Save sends it (`POST /api/v1/agents`), with placeholders, and with no value of a deployment (an ID, the hardware tier). Each key has its row in the steps below. |
+| `subscription.json` | The event subscription: the body of `POST /api/v1/agents/{id}/triggers`, as the Triggers tab's form sends it, with the demo project's ID as a placeholder. |
 | `compare.py` | Fills the placeholders, and compares what the App stores with `agent.json` and `subscription.json`. Stdlib only. |
 | `README.md` | This page. |
 
@@ -52,17 +52,17 @@ The repo is public, so the reference files have no user name and no Domino ID. `
 | `__SERVICE_ACCOUNT__` | The service account that the agent acts as (`agent.json`) |
 | `__ANALYST__` | The analyst who moves the bundle's stage (`agent.json`, "People") |
 | `__APPROVER__` | The approver (`agent.json`, "Editors") |
-| `__SKILL_ID__`, `__SKILL_VERSION__` | The store skill's ID and version, from `GET /api/skills` (`agent.json`) |
+| `__SKILL_ID__`, `__SKILL_VERSION__` | The store skill's ID and version, from `GET /api/v1/skills` (`agent.json`) |
 | `__DEMO_PROJECT_ID__` | The demo project's ID (`subscription.json`) |
 | `__INSTRUCTIONS__` | The text of `instructions.md`: `compare.py` fills it by itself |
 
 ## Before you make it
 
 - **The store skill must exist first:** the wizard's step 3 lists only the skills of the store. The live script adds it with the
-  skills API: `POST /api/skills` with `name` `purpose-and-data`, the `description` of the YAML on top of `SKILL.md`, the whole of
+  skills API: `POST /api/v1/skills` with `name` `purpose-and-data`, the `description` of the YAML on top of `SKILL.md`, the whole of
   `SKILL.md` as `content`, and `scope` `personal`.
 - A second add with the same name is refused (400, "A skill named 'purpose-and-data' already exists"). So the script finds the skill
-  by its name in `GET /api/skills`, and when its text differs, it sends the new text with `PUT /api/skills/{id}`.
+  by its name in `GET /api/v1/skills`, and when its text differs, it sends the new text with `PUT /api/v1/skills/{id}`.
 - By hand: on the Skills library page, click "New skill", with the Name `purpose-and-data` and the description. Then open the skill,
   click "Edit" on its SKILL.md, paste the whole of `SKILL.md`, and click "Save new version".
 - A Job always gets the store skill's newest text. The version that the agent names is the one that the store had when you ticked
@@ -165,7 +165,7 @@ is the deployment's, and the App never shows a token.
 ## The subscription, on the Triggers tab
 
 The live script makes the subscription through the API: `python3 compare.py fill subscription.json --set __DEMO_PROJECT_ID__=<ID>`
-gives the body of `POST /api/agents/{id}/triggers`, which the owner or an editor sends. In the App, the same subscription is: in
+gives the body of `POST /api/v1/agents/{id}/triggers`, which the owner or an editor sends. In the App, the same subscription is: in
 "Event subscriptions", click "Add subscription", and fill the form "New event subscription":
 
 | Setting | Set it to | In subscription.json |
@@ -190,7 +190,7 @@ The filter compares strings exactly. The title is the check's name and the bundl
 
 ## The compare (the live script)
 
-After the person saves the agent, the live script reads it back with `GET /api/agents/{id}` as the owner, saves the answer, and
+After the person saves the agent, the live script reads it back with `GET /api/v1/agents/{id}?view=full` as the owner, saves the answer, and
 compares it with `compare.py diff agent.json`:
 
 ```bash
@@ -204,12 +204,12 @@ Each key of `agent.json` must be in the answer, with the same value. A key that 
 owner, the hardware tier, the times. Text is the same when it is the same with no space at its ends.
 
 The subscription in the same way: `python3 compare.py diff subscription.json triggers.json --set __DEMO_PROJECT_ID__=<ID>`, with
-the answer of `GET /api/agents/{id}/triggers` (it compares the trigger with the same type and name).
+the answer of `GET /api/v1/agents/{id}/triggers` (it compares the trigger with the same type and name).
 
 No reference file holds the token. So the script also checks the stored token's status: `identityCredential.status` is `active`, and
 `identityCredential.account` is the service account.
 
-When the wizard can't be used, `python3 compare.py fill agent.json --set ...` gives the body of `POST /api/agents`. Add
+When the wizard can't be used, `python3 compare.py fill agent.json --set ...` gives the body of `POST /api/v1/agents`. Add
 `identityCredentialToken` (the service account's token) to it in memory, never in a file. The check makes the agent this way.
 
 ## The check

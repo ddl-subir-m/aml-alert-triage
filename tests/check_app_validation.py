@@ -431,7 +431,7 @@ code, out = helper("fill", "agent.json", *[x for i in range(0, len(SETS), 2) if 
 check("...and refuses, naming it, when a placeholder has no value", code == 2 and "__VS_SKILL_VERSION__" in out and "{" not in out,
       (code, out[:300]))
 if body:
-    stored = json.loads(json.dumps(body))   # as GET /api/agents/{id} answers: the service adds the deployment's keys
+    stored = json.loads(json.dumps(body))   # as GET /api/v1/agents/{id}?view=full answers: the service adds the deployment's keys
     stored.update(id="agt_x", owner={"userName": "someone"}, createdAt="2026-11-22T00:00:00Z", enabled=True,
                   identityCredential={"status": "active", "account": "sa-one", "last4": "abcd"}, stats={"tasks": 0})
     stored["execution"].update(hardwareTier="small-k8s", environment={"id": "env-1", "name": "Domino Agent Runtime (opencode)"})
@@ -451,7 +451,7 @@ check("compare.py fill subscription.json puts the second project's ID in its fil
 code, schbody = filled("schedule.json")
 check("compare.py fill schedule.json needs no value: the schedule names its project by name", code == 0 and schbody == sch,
       (code, schbody))
-if sbody and schbody:   # GET /api/agents/{id}/triggers: the direct trigger, the subscription and the schedule, as the service stores them
+if sbody and schbody:   # GET /api/v1/agents/{id}/triggers: the direct trigger, the subscription and the schedule, as the service stores them
     listed = [{"id": "trg_dir_agt_x", "type": "direct", "name": "Direct runs", "enabled": True},
               {**sbody, "id": "trg_1", "agentId": "agt_x", "fireCount": 0, "lastFiredAt": None, "description": None},
               {**schbody, "id": "trg_2", "agentId": "agt_x", "nextFireAt": "2026-11-23T06:00:00Z", "description": None}]
@@ -615,9 +615,9 @@ rrule("...and the gateway refuses a bundle of another project too", "gateway als
 rrule("Validation status does not show this agent: it finds each check's task by its agent's name", '"validation status"',
       "agent's name", '"not started"')
 rrule("...the approver reads the three evidence items on the bundle page", "approver reads the three evidence items", "bundle page")
-rrule("the live script compares the agent with compare.py diff", "compare.py diff agent.json", "get /api/agents/{id}")
+rrule("the live script compares the agent with compare.py diff", "compare.py diff agent.json", "get /api/v1/agents/{id}")
 rrule("...and the two triggers too", "compare.py diff subscription.json", "compare.py diff schedule.json",
-      "get /api/agents/{id}/triggers")
+      "get /api/v1/agents/{id}/triggers")
 rrule("...and checks the stored token's status", "identitycredential.status", "active")
 check("the README says what one task leaves: the three docs, each with its file name",
       all(f"`docs/validation/{s}-<bundle ID>.md`" in readme for s in SLUGS), [s for s in SLUGS if s not in readme])

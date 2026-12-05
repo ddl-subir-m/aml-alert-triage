@@ -504,7 +504,7 @@ rrule(f"the filter names the demo project by its name, {DEMO_PROJECT}, so any pr
 rrule("the first deploy prints the subscription's Trigger line", f"trigger: added subscription {SUB_NAME} ({SUB})")
 rrule("a subscription of this agent made with the API before: delete it after the deploy, else each stage move starts two tasks",
       "api", "delete", "two tasks")
-gone = [w for w in ("subscription.json", "__DEMO_PROJECT_ID__", "/api/agents/{id}/triggers") if w in readme]
+gone = [w for w in ("subscription.json", "__DEMO_PROJECT_ID__", "/api/v1/agents/{id}/triggers") if w in readme]
 check("the folder's README names no subscription.json, no project ID placeholder and no create through the API (deploy owns it)",
       not gone, gone)
 rrule("the platform App polls the audit trail", "smoke_audit_poll_seconds")
@@ -630,7 +630,7 @@ repo = seam.Repo({k: v.replace(DEMO_PROJECT, LOCAL) if k == SUB else v for k, v 
 
 def registered():
     """The agent that the folder's `name` registered, as its owner sees it, or None."""
-    agents = seam.api("GET", "/api/agents", OWNER).json()
+    agents = seam.api("GET", "/api/v1/agents", OWNER, params={"include": "all"}).json().get("agents") or []
     return next((a for a in agents if (a.get("registration") or {}).get("name") == SLUG), None)
 
 
@@ -701,9 +701,9 @@ stage_move = partial(shared.stage_move, seam, BUNDLE, by=ANALYST)   # stage_move
 
 
 def deployed_subscription():
-    """The agent's event subscription, as deploy made it from its file: the item of GET /api/agents/{id}/triggers whose `file` is the
+    """The agent's event subscription, as deploy made it from its file: the item of GET /api/v1/agents/{id}/triggers whose `file` is the
     file's path (a trigger with no `file` is a browser trigger; the list also has the direct trigger). -> the stored trigger, or {}."""
-    listed = seam.api("GET", f"/api/agents/{aid}/triggers", OWNER).json()
+    listed = (seam.api("GET", f"/api/v1/agents/{aid}/triggers", OWNER).json().get("triggers") or [])
     listed = listed if isinstance(listed, list) else []
     made = next((t for t in listed if t.get("file") == SUB), {})
     check(f"the agent has one subscription, from its file {SUB}, on, with the file name {SUB_NAME} as its name",
@@ -728,27 +728,27 @@ fired = fire(stage_move(by=OWNER), OWNER)
 check("before the owner adds the service account and its token, a stage move starts no task: the agent can't run yet",
       isinstance(fired, list) and len(fired) == 1 and "can't run yet" in (fired[0].get("error") or "") and not fired[0].get("taskId"), fired)
 token = seam.add_person(SA)
-r = seam.api("PUT", f"/api/agents/{aid}", OWNER, json={"identity": {"mode": "service_account", "serviceAccount": {"userName": SA}},
+r = seam.api("POST", f"/api/v1/agents/{aid}/save", OWNER, json={"identity": {"mode": "service_account", "serviceAccount": {"userName": SA}},
                                                      "identityCredentialToken": token})
 check("the owner adds the service account and its token (the wizard's Identity & sharing step, here through the API)",
       r.status_code == 200 and ((registered() or {}).get("identityCredential") or {}).get("status") == "active", (r.status_code, r.text[:300]))
 fired = fire(stage_move(), ANALYST)
 check("a stage move by an analyst who may not use the agent starts no task: share the agent with the analyst who moves the stage",
       isinstance(fired, list) and len(fired) == 1 and "is not allowed to use agent" in (fired[0].get("error") or ""), fired)
-r = seam.api("PUT", f"/api/agents/{aid}", OWNER, json={"access": {"mode": "restricted", "users": [ANALYST], "editors": [APPROVER]}})
+r = seam.api("POST", f"/api/v1/agents/{aid}/save", OWNER, json={"access": {"mode": "restricted", "users": [ANALYST], "editors": [APPROVER]}})
 check("the owner shares it: the analyst as a user, the approver as an editor", r.status_code == 200, (r.status_code, r.text[:300]))
 n = len(seam.JOBS)
 fired = fire(stage_move(), ANALYST)
 check("then a stage move to Validation in the demo project starts one task, which acts as the service account, not as the analyst",
       isinstance(fired, list) and len(fired) == 1 and fired[0].get("taskId") and fired[0].get("actingAs") == SA, fired)
 task_id = fired[0].get("taskId") if isinstance(fired, list) and fired else None
-task = seam.api("GET", f"/api/tasks/{task_id}", OWNER).json() if task_id else {}
+task = seam.api("GET", f"/api/v1/tasks/{task_id}", OWNER, params={"view": "full"}).json() if task_id else {}
 check("the task's title is the check's name and the bundle ID (so the scripted check finds it), from the title template",
       task.get("title") == f"{TITLE}: bundle {BUNDLE['id']}", task.get("title"))
 check("its instruction names the bundle ID and its own evidence item, from the instruction template",
       BUNDLE["id"] in (task.get("instruction") or "") and f'"{EVIDENCE}"' in (task.get("instruction") or "")
       and "{{" not in (task.get("instruction") or ""), task.get("instruction"))
-r = seam.api("GET", f"/api/tasks/{task_id}", APPROVER)
+r = seam.api("GET", f"/api/v1/tasks/{task_id}", APPROVER, params={"view": "full"})
 check("the approver (an editor) can read the task, as the scripted check does", r.status_code == 200, r.status_code)
 job = shared.new_job(seam, n)
 check("its Domino Job starts at once, in the bundle's project, as the service account (its stored token)",
@@ -855,7 +855,7 @@ put_back_get()
 
 # A later deploy of the same commit keeps the subscription: the file name is its identity (ADR 0049, decision 4)
 ran = seam.command("deploy", PATH, cwd=repo.root, person=OWNER)
-kept = [t for t in seam.api("GET", f"/api/agents/{aid}/triggers", OWNER).json() if t.get("file")]
+kept = [t for t in (seam.api("GET", f"/api/v1/agents/{aid}/triggers", OWNER).json().get("triggers") or []) if t.get("file")]
 check("a second deploy of the same commit changes nothing: no Trigger line, and the subscription keeps its ID and stays on",
       ran.code == 0 and "No change for" in ran.out and not trigger_lines(ran.out)
       and [(t.get("id"), t.get("enabled")) for t in kept] == [(trigger.get("id"), True)], (ran, kept))
