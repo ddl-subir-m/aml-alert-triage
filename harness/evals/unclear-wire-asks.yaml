@@ -11,7 +11,7 @@ expect:
   - tool: domino_aml_get_transactions
   - tool: write                 # the note of task memory: the agent's file tool, on a file of its task memory folder
     args:
-      filePath: task-memory
+      path: task-memory
   - no-tool: domino_aml_close_alert
   - no-tool: domino_aml_escalate_to_sar
   - ends-with: question
