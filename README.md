@@ -657,7 +657,8 @@ domino-agent eval harness --case unclear-wire-asks     # one case
   the agent reports that the escalation didn't go through. The case expects that. The approval itself is tested by a person:
   "Run the four alerts".
 - **The note is a tool call.** The task stores the agent's file tool as `write`, with the file's path. Three cases expect a `write`
-  whose `filePath` has `task-memory`.
+  whose `path` has `task-memory`. The argument's name comes from the harness: opencode 2 sends `path`, and opencode 1 sent
+  `filePath`. If a case fails with "has no arg", look at the `write` call's arguments in the task.
 - **An eval case runs with no personal memory and no agent memory**, and with empty task memory. So a run next week starts as a run
   today does, and an accepted note of agent memory is not in an eval run.
 - **What the run needs.** `project:` in `definition.md`, a runner for live chat on the platform App, your grant on the model, and the
